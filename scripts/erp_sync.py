@@ -17,10 +17,14 @@ para NÃO mexer em quem consome esses dados:
   • TXT e PDF continuam funcionando como alternativa manual.
 
 O que vem de onde (conferido contra o TXT de 30/10 e os PDFs, 03/12/2026):
-  • catálogo ← `Produtos` (+ `TabelaNCM`, `SubGrupo1/2/3`, `ProdutosCodFor`).
-    Venda = `Produtos.ValorVendaCaixa` (bate 99,8% com o TXT; as tabelas de
-    preço `ProdutosTabPreco` 1 e 2 batem só 80–85%), custo =
-    `PrecoCustoAquisicao`, NCM 100%.
+  • catálogo ← `Produtos` (+ `ProdutosTabPreco`, `TabelaNCM`, `SubGrupo1/2/3`,
+    `ProdutosCodFor`). VENDA = `ProdutosTabPreco.ValorVendaCaixa` da TABELA 1
+    — o preço que o caixa cobra, já com a promoção (decisão do usuário,
+    03/12/2026: "a tabela 1 é o preço correto"). O `Produtos.ValorVendaCaixa`,
+    que o TXT trazia, fica desatualizado (produto novo aparece com 0 lá). Na
+    mesma tabela, `PrecoVenda` é o preço normal: difere só quando
+    `Promocao = 'S'` e vai para `extras` (PrecoNormal, FimPromocao). Custo =
+    `Produtos.PrecoCustoAquisicao` (98% igual ao TXT), NCM 100%.
   • vendas ← `TBL_MYBI_VENDAS_ACRESCIMO_DESCONTO`, a tabela de BI do ERP
     (recalculada toda madrugada, ~02:00 — não é a tabela do caixa). Filtro
     `codlocal = 1` e `TipoVenda = 'VENDA'`: é o que a Curva ABC soma (out/2026:
@@ -68,11 +72,14 @@ ATRASO_VENDAS_H = 36
 # ── Consultas (só SELECT; `erp_sql.ler` recusa o resto) ───────────────────────
 SQL_CATALOGO = """
 SELECT p.CodProd, p.Barra1, p.Barra2, p.Barra3, p.BARRA4, p.Descricao, p.UN,
-       p.ValorVendaCaixa, p.PrecoCustoAquisicao, p.PrecoKit,
+       t1.ValorVendaCaixa AS VendaTab1, t1.PrecoVenda AS PrecoNormalTab1,
+       t1.Promocao AS PromocaoTab1, t1.DataFinalPromocao AS FimPromocaoTab1,
+       p.PrecoCustoAquisicao, p.PrecoKit,
        p.CodGrp1, p.CodGrp2, p.CodGrp3, n.NCM,
        p.DataUltimaEntrada, p.DataUltimaEntrada_ant, p.DataCadastro, p.Atualizado,
        p.Descontinuado, g1.NomeGrupo1, g2.NomeGrupo2, g3.NomeGrupo3, f.CodFor
 FROM Produtos p
+LEFT JOIN ProdutosTabPreco t1 ON t1.CodProd = p.CodProd AND t1.CodTabela = 1
 LEFT JOIN TabelaNCM n  ON n.CodNCM  = p.CodNCM
 LEFT JOIN SubGrupo1 g1 ON g1.CodGrp1 = p.CodGrp1
 LEFT JOIN SubGrupo2 g2 ON g2.CodGrp2 = p.CodGrp2
@@ -141,11 +148,23 @@ def registro_catalogo(linha):
         ("Subseção", "NomeGrupo3"), ("CodFor", "CodFor"))}
     if linha.get("Descontinuado"):
         extras["Descontinuado"] = "SIM"
+    venda = _dinheiro(linha.get("VendaTab1"))
+    normal = _dinheiro(linha.get("PrecoNormalTab1"))
+    if (linha.get("PromocaoTab1") or "").strip().upper() == "S" and venda and normal             and normal - venda >= 0.01:
+        # Promoção DE VERDADE: o caixa cobra menos que o preço normal. A marca
+        # `Promocao='S'` sozinha não basta — o ERP a deixa em ~19 mil produtos,
+        # muitos com o normal igual ao do caixa e fim em 2099. `venda` já é o
+        # promocional; o normal e o fim ficam à mão ("de/por").
+        extras["Promocao"] = "SIM"
+        extras["PrecoNormal"] = f"{normal:.2f}"
+        fim = _data(linha.get("FimPromocaoTab1"))
+        if fim and not fim.startswith("2099"):
+            extras["FimPromocao"] = fim
     return {
         "codigo_barras": _texto(linha.get("Barra1")),
         "codigo_interno": _texto(linha.get("CodProd")),
         "descricao": _texto(linha.get("Descricao")),
-        "venda": _dinheiro(linha.get("ValorVendaCaixa")),
+        "venda": venda,
         "custo": _dinheiro(linha.get("PrecoCustoAquisicao")),
         "ncm": _ncm(_texto(linha.get("NCM")) or ""),
         "preco_kit": _dinheiro(linha.get("PrecoKit")),

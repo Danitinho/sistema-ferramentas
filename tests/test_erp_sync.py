@@ -63,7 +63,8 @@ class _ComERPFalso(unittest.TestCase):
 
 def _produto(cod, cb, desc, venda, custo, **k):
     base = {"CodProd": cod, "Barra1": cb, "Barra2": None, "Barra3": None, "BARRA4": None,
-            "Descricao": desc, "UN": "UN", "ValorVendaCaixa": venda,
+            "Descricao": desc, "UN": "UN", "VendaTab1": venda, "PrecoNormalTab1": venda,
+            "PromocaoTab1": None, "FimPromocaoTab1": None,
             "PrecoCustoAquisicao": custo, "PrecoKit": venda, "CodGrp1": 6, "CodGrp2": 51,
             "CodGrp3": 203, "NCM": "17019900", "DataUltimaEntrada": datetime(2026, 12, 1, 9),
             "DataUltimaEntrada_ant": None, "DataCadastro": datetime(2021, 1, 28),
@@ -126,6 +127,23 @@ class TestConversoes(unittest.TestCase):
         self.assertEqual(r["extras"]["Barra2"], "17898051680025")
         self.assertEqual(r["extras"]["Descontinuado"], "SIM")
         self.assertEqual(r["extras"]["CodFor"], "15")
+        self.assertNotIn("Promocao", r["extras"])
+
+    def test_preco_da_tabela_1_com_promocao(self):
+        r = self.s.registro_catalogo(_produto("037099", "7891000000001", "KIT KAT 41,5G",
+                                              Decimal("6.49"), Decimal("4.10"),
+                                              PrecoNormalTab1=Decimal("7.49"), PromocaoTab1="S",
+                                              FimPromocaoTab1=datetime(2026, 12, 15)))
+        self.assertEqual(r["venda"], 6.49)          # o que o caixa cobra hoje
+        self.assertEqual(r["extras"]["Promocao"], "SIM")
+        self.assertEqual(r["extras"]["PrecoNormal"], "7.49")
+        self.assertEqual(r["extras"]["FimPromocao"], "2026-12-15")
+        # marca 'S' com o mesmo preço (o ERP deixa assim, com fim em 2099): não é promoção
+        r = self.s.registro_catalogo(_produto("009525", "7898051680028", "ACUCAR 2KG",
+                                              Decimal("7.49"), Decimal("5.79"),
+                                              PrecoNormalTab1=Decimal("7.49"), PromocaoTab1="S",
+                                              FimPromocaoTab1=datetime(2099, 12, 31)))
+        self.assertNotIn("Promocao", r["extras"])
 
     def test_montar_mes_abc_e_periodo(self):
         linhas = [{"CodProd": "1", "Barra1": "111", "descricao": "A", "qtd": 10.5, "valor": 700},

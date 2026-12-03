@@ -2502,12 +2502,21 @@ locais continuam sendo a fonte de quem os consome — muda só quem os alimenta.
   autorizando.
 - **`scripts/erp_sync.py`** — o que vem de onde (conferido contra o TXT de
   30/10 e os PDFs):
-  - **catálogo** ← `Produtos` + `TabelaNCM` + `SubGrupo1/2/3` +
-    `ProdutosCodFor` (fornecedor padrão), ~97 mil produtos em ~10 s. Venda =
-    `Produtos.ValorVendaCaixa` (99,8% igual ao TXT; **não** use
-    `ProdutosTabPreco`, que bate só 80–85%), custo = `PrecoCustoAquisicao`
-    (98%), NCM via `CodNCM` (100%), grupos 95% (o resto mudou depois de 30/10).
-    Barra2–4, UN, nomes dos grupos, CodFor e Descontinuado vão em `extras`.
+  - **catálogo** ← `Produtos` + `ProdutosTabPreco` + `TabelaNCM` +
+    `SubGrupo1/2/3` + `ProdutosCodFor` (fornecedor padrão), ~97 mil produtos
+    em ~10 s. **Venda = `ProdutosTabPreco.ValorVendaCaixa` da TABELA 1**
+    (`CodTabela = 1`) — o preço que o caixa cobra, já com a promoção. Decisão
+    do usuário (03/12/2026): "a tabela 1 é o preço correto". O
+    `Produtos.ValorVendaCaixa` (o que o TXT trazia) fica desatualizado:
+    produto novo aparece com 0 lá. Na tabela 1, `PrecoVenda` é o preço
+    normal e só difere do `ValorVendaCaixa` com `Promocao = 'S'` (ex.: Kit
+    Kat 7,49 normal, 6,49 no caixa); ele e o fim da promoção vão em `extras`
+    (`Promocao`, `PrecoNormal`, `FimPromocao`) **só quando o caixa cobra
+    menos que o normal** — o ERP deixa `Promocao='S'` em ~19 mil produtos,
+    muitos com o mesmo preço e fim em 2099. A tabela 2 não é usada.
+    Custo = `Produtos.PrecoCustoAquisicao` (98% igual ao TXT), NCM via
+    `CodNCM` (100%), grupos 95% (o resto mudou depois de 30/10).
+    Barra2–4, UN, nomes dos grupos, CodFor e Descontinuado também em `extras`.
     Mesmas regras do TXT (`catalogo.substituir`): sem código/nome não entra,
     código repetido fica com quem tem preço, transação única, ERP vazio ou
     fora do ar **mantém** o catálogo anterior.
