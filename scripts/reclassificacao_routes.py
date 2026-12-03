@@ -416,6 +416,44 @@ def conf_aplicar():
     return jsonify(r.banco().conferir_com_catalogo(aplicar=True, por=_usuario()))
 
 
+# Divisão de subseção (estrutura merceológica, seção 25): os produtos da
+# subseção dividida esperam ser distribuídos entre as novas. Cada escolha é uma
+# curadoria comum (/curadoria/api/curar, ou /corrigir para trocar) — aqui só se
+# lê e se mostra.
+@reclassificacao_bp.get("/divisao/<int:div_id>")
+def divisao_pagina(div_id):
+    from scripts import estrutura
+    div = estrutura.divisao(div_id)
+    if not div:
+        return render_template("sistema/sem_acesso.html"), 404
+    e = est.estrutura()
+    filhos = []
+    for f in div["filhos"]:
+        ok, motivo = e.validar(div["dep"], div["sec"], f["codigo"])
+        filhos.append({**f, "dep": div["dep"], "sec": div["sec"], "valido": ok,
+                       "motivo": motivo})
+    return render_template("reclassificacao/divisao.html", div=div, filhos=filhos,
+                           itens=_itens_divisao(div_id))
+
+
+def _itens_divisao(div_id):
+    e = est.estrutura()
+    itens = r.banco().itens_da_divisao(div_id)
+    for it in itens:
+        it["destino_nome"] = (e.nome_sub(it["sub_novo"]) if it["sub_novo"] else "")
+    return itens
+
+
+@reclassificacao_bp.get("/divisao/<int:div_id>/api/itens")
+def div_itens(div_id):
+    from scripts import estrutura
+    itens = _itens_divisao(div_id)
+    feitos = sum(1 for i in itens if i["pronto"] or i["estado"] not in ("livre", "sem_destino"))
+    if itens and feitos == len(itens):
+        estrutura.concluir_divisao(div_id)
+    return jsonify({"itens": itens, "feitos": feitos, "total": len(itens)})
+
+
 @reclassificacao_bp.post("/curadoria/api/curar")
 def cur_curar():
     d = _corpo()

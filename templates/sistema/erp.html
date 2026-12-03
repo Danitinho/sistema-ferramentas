@@ -73,6 +73,7 @@
       ("catalogo", "Catálogo de produtos", "Nome, código de barras, custo, venda, NCM e classificação (CodGrp) de todo o cadastro.", "a cada " ~ saude.intervalo_min ~ " minutos"),
       ("vendas", "Vendas por produto (mês a mês)", "A mesma conta da Curva ABC (lojas " ~ saude.vendas_lojas ~ ", só venda; a loja 2 fica de fora), da tabela de BI do ERP.", "1 vez por dia, depois das " ~ saude.hora_vendas ~ "h"),
       ("fornecedores", "Nº do fornecedor no RADGe", "Preenche o número de quem tem CNPJ e ainda não tem número. Nunca troca um número já digitado.", "1 vez por dia, junto com as vendas"),
+      ("estrutura", "Grupos da estrutura no ERP", "Confere se cada departamento, seção e subseção da estrutura merceológica existe no RADGe; o que falta não serve de destino.", "a cada leitura do catálogo"),
       ("conferencia", "Conferência da reclassificação", "Compara cada produto concluído na reclassificação com o ERP; o que o ERP não guardou vai para 'falharam'.", "a cada leitura do catálogo")] %}
   {% set e = P[parte] %}
   <div class="erp-linha" id="linha-{{ parte }}">
@@ -88,7 +89,7 @@
         {% if e.segundos is defined %} · levou {{ e.segundos | num_br }} s{% endif %}</div>
       {% if e.msg %}<div class="erp-msg {{ '' if e.ok else 'falha' }}">{{ e.msg }}</div>{% endif %}
     </div>
-    {% if saude.configurado and parte != "conferencia" %}
+    {% if saude.configurado and parte not in ("conferencia", "estrutura") %}
     <div class="erp-acao">
       <button class="btn btn-secondary btn-sm" onclick="sincronizar(['{{ parte }}'], this)">Atualizar</button>
     </div>

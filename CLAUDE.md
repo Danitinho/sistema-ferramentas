@@ -129,6 +129,7 @@ sistema_ferramentas_refatorado/
 │   ├── erp_sql.py             # conexão SOMENTE LEITURA ao SQL Server do ERP (seção 24)
 │   ├── erp_sync.py            # ERP -> catalogo.db / vendas.db / nº de fornecedor
 │   ├── erp_routes.py          # Blueprint /sistema/erp (situação + sincronizar agora)
+│   ├── estrutura.py / estrutura_routes.py  # estrutura merceológica editável (seção 25)
 │   └── certificado.py / certificado_routes.py  # CA da loja + /certificado (seção 21)
 │
 ├── templates/             # CAMADA DE VIEW (Jinja2, todas estendem base.html)
@@ -201,6 +202,7 @@ MODULOS = [
     ("scripts.certificado_routes", "certificado_bp"),  # /certificado (público)
     ("scripts.perdas_routes",     "perdas_bp"),       # /perdas (seção 20)
     ("scripts.erp_routes",        "erp_bp"),          # /sistema/erp (seção 24)
+    ("scripts.estrutura_routes",  "estrutura_bp"),    # /estrutura (seção 25)
 ]
 ```
 Ao adicionar um módulo novo, some uma entrada aqui — **não** volte a importar o
@@ -423,7 +425,8 @@ Não há um banco único. Cada módulo persiste de um jeito:
 | Situação da sincronização com o ERP | `dados/erp_sync.json` | JSON |
 | Reclassificação merceológica | `dados/reclassificacao.db` | SQLite |
 | Agente geral do ERP (máquinas, pedidos, log, mapa) | `dados/agente.db` | SQLite |
-| Estrutura merceológica (referência, versionada) | `dados/estrutura_grupos.json` | JSON |
+| Estrutura merceológica (editável, seção 25) | `dados/estrutura.db` | SQLite |
+| Semente da estrutura (versionada; só lida quando o banco nasce) | `dados/estrutura_grupos.json` | JSON |
 | Backups           | `backups/<banco>/*.db`        | cópias SQLite datadas |
 | Uploads temporários | `uploads/`                  | arquivos soltos |
 | Saídas geradas    | `outputs/`                    | PDF/imagens |
@@ -842,8 +845,10 @@ simulação, limiar e até o **mapa dos campos do RADGe** vêm do servidor.
   remoto do agente, tokens, leitura do xlsx e exportação. Sem Flask.
 - `scripts/reclassificacao_estrutura.py` — a estrutura merceológica válida e a
   validação do trio (ver a armadilha abaixo). Sem Flask.
-- `dados/estrutura_grupos.json` — 8 departamentos, 35 seções, 114 subseções.
-  Mesmo arquivo do agente; é dado de referência e **está no git**.
+- `dados/estrutura.db` — a estrutura (departamentos, seções, subseções),
+  **editável desde 03/12/2026** pela tela `/estrutura` (seção 25).
+  `dados/estrutura_grupos.json` (8 · 35 · 114, no git) virou a semente dele e a
+  reserva de `reclassificacao_estrutura` se o banco não abrir.
 - `scripts/reclassificacao_routes.py` — blueprint: páginas das pessoas + API do
   agente.
 - `templates/reclassificacao/index.html` — painel do lote e **console das
@@ -2471,7 +2476,7 @@ CA**:
 ## 22. Testes automatizados (`tests/`)
 
 `python -m unittest discover -s tests -t .` — stdlib, sem dependência nova,
-~20 s, 81 testes (03/12/2026).
+~22 s, 89 testes (03/12/2026).
 - **`tests/ambiente.py`** monta o app com TODOS os bancos numa pasta
   temporária (troca `BANCO`/`DADOS_DIR` de cada módulo, a `FilaBanco` e o
   `BancoAgente`, as pastas das placas, a do backup e a do certificado) ANTES de
@@ -2610,3 +2615,61 @@ locais continuam sendo a fonte de quem os consome — muda só quem os alimenta.
 - **Consultas pesadas no ERP**: filtre por data (as tabelas de venda têm índice
   em `Data`), leia de BI quando houver, e nada de varrer `ItensOrcamento`/
   `NFEItens` em horário de loja.
+
+---
+
+## 25. Estrutura merceológica editável (`/estrutura`)
+
+Pedido do usuário (03/12/2026): a estrutura deixa de ser o JSON fixo e vira um
+módulo onde se incluem, renomeiam, excluem e dividem departamentos, seções e
+subseções; o que muda manda os produtos afetados para a reclassificação.
+
+- **`scripts/estrutura.py`** + `dados/estrutura.db` (tabelas `nos`,
+  `alteracoes`, `divisoes`; soft-delete, auditoria, ISO). Nasce semeado do
+  `dados/estrutura_grupos.json`. `reclassificacao_estrutura.Estrutura` lê
+  daqui (o JSON é a reserva) e é recarregada a cada alteração (`recarregar`).
+  Os relatórios avulsos leem o banco em `mode=ro` (`relatorios/_base.py`).
+- **O ERP não guarda a hierarquia** (conferido): `SubGrupo1/2/3` são listas
+  soltas — `SubGrupo2.CODGRP1` e `SubGrupo3.CODGRP2` estão vazios. A árvore
+  só existe aqui; o produto no ERP só guarda o código de cada nível. Daí:
+  - o **código é a identidade** do nó (o que o agente digita): não se edita.
+    Renomear muda só o nome; mudar de lugar = incluir + excluir;
+  - código único por nível entre os ativos;
+  - **nó cujo código não existe no ERP não serve de destino** (`no_erp = 0`):
+    `validar` recusa ("ainda não está cadastrada no ERP") e o seletor da
+    curadoria não o mostra. Conferido a cada leitura do catálogo
+    (`erp_sync.conferir_estrutura`, situação "estrutura" em `/sistema/erp`),
+    no botão "Conferir com o ERP" e ao incluir. `no_erp` NULL (ERP não
+    configurado) vale; "Já está no ERP" (admin) marca à mão. Em 03/12/2026 a
+    subseção **314 Áudio e Vídeo** (18 > 78) não existia no RADGe e era
+    sugestão de 27 produtos — o módulo a marca "falta no ERP".
+  - código sugerido para nó novo = o próximo livre AQUI e no ERP (o RADGe tem
+    centenas de grupos antigos fora da estrutura; reaproveitar um gravaria o
+    produto num grupo com outro nome lá). Digitar um código que o ERP já tem
+    mostra o nome de lá.
+- **Excluir** leva tudo abaixo do nó. **Dividir** (só subseção, 2 a 12): a
+  subseção sai e N novas entram na mesma seção (`divisoes` guarda origem e
+  filhos). Ambos chamam `FilaBanco.realocar(trios_que_saíram)`:
+  - produto que está ali HOJE no ERP (catálogo) e fora do lote → entra
+    (`sem_destino`, `pronto=0`, REVISAR);
+  - item do lote com destino ali, em qualquer estado (inclusive `concluido`:
+    o lugar em que foi gravado não existe mais) → perde o destino e volta à
+    curadoria; quem está ali no ERP sem destino só ganha o motivo; quem já
+    tem destino válido noutro lugar fica como está;
+  - algum afetado `reservado` (o agente gravando) → **recusa tudo**, nada muda.
+  A ordem está em `estrutura_routes._executar`: valida (divisão) → prévia da
+  realocação → realoca (tira o destino ANTES, para nada ser reservado com
+  destino que vai sumir) → altera a estrutura → marca `itens.divisao_id`.
+- **Tela de distribuição** (`/reclassificacao/divisao/<id>`, link na
+  `/estrutura`): os produtos da divisão com um botão por subseção nova (teclas
+  1..N, ↑↓), marcar vários e aplicar. Cada escolha é curadoria comum
+  (`/curadoria/api/curar`, `/corrigir` para trocar) — a validação do servidor
+  segue valendo, inclusive a do ERP. Tudo distribuído → `concluida_em`.
+- **Permissões:** ver é livre; `estrutura.painel_aplicar` e
+  `painel_confirmar_erp` são de **admin** (`ENDPOINTS_ADMIN`). Toda alteração
+  tem prévia (`painel_previa`, só lê) com a contagem e a lista dos afetados.
+- **Árvore** (`/estrutura/`, card no setor Cadastro): por nó, produtos hoje no
+  ERP (`catalogo.contagem_por_grupo`) e itens do lote a gravar com destino ali
+  (`FilaBanco.contagem_por_destino`), "falta no ERP" / "nome diferente no ERP".
+- **Testes:** `tests/test_estrutura.py` (cada teste volta à semente).
+

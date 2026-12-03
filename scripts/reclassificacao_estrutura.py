@@ -12,10 +12,15 @@ cadastro que o ERP aceita sem reclamar e que está semanticamente errado.
 Quem grava é a API, não o `<select>` do navegador. A tela ajuda o curador a
 escolher certo; esta classe é quem **impede** o errado de entrar.
 
-O arquivo `dados/estrutura_grupos.json` é o mesmo do programa de mesa. Se ele
-sumir, o módulo continua de pé com a estrutura vazia e `validar` reprova tudo
+Desde 03/12/2026 a estrutura é EDITÁVEL e mora em `dados/estrutura.db`
+(`scripts/estrutura.py`, tela /estrutura). O `dados/estrutura_grupos.json`
+virou a semente daquele banco e a reserva daqui: se o banco não abrir, a
+validação segue com o JSON. Se nenhum dos dois existir, `validar` reprova tudo
 com mensagem clara — melhor recusar a curadoria do que aceitar trio não
 verificado.
+
+Nó cujo código ainda não existe no ERP (`estrutura.no_erp = 0`) não serve de
+destino: o agente digitaria no RADGe um código que ele não conhece.
 """
 from __future__ import annotations
 
@@ -27,17 +32,34 @@ ARQ_PADRAO = RAIZ / "dados" / "estrutura_grupos.json"
 
 
 class Estrutura:
-    def __init__(self, caminho: Path | str = ARQ_PADRAO):
-        self.caminho = Path(caminho)
+    def __init__(self, caminho: Path | str | None = None):
+        self.caminho = Path(caminho) if caminho else None
         self.erro = ""
         self.departamentos: dict[str, str] = {}
         self.secoes: dict[str, dict] = {}
         self.subsecoes: dict[str, dict] = {}
+        self.sem_erp: set = set()          # {(nivel, codigo)} que faltam no ERP
+        self.origem = ""
+        if self.caminho is None:
+            try:
+                from scripts import estrutura as banco
+                d = banco.ativos()
+                if d["subsecoes"]:
+                    self.departamentos = d["departamentos"]
+                    self.secoes = d["secoes"]
+                    self.subsecoes = d["subsecoes"]
+                    self.sem_erp = d["sem_erp"]
+                    self.origem = "estrutura.db"
+                    return
+            except Exception as e:  # noqa: BLE001 — cai para o JSON
+                self.erro = f"não consegui ler a estrutura do banco: {e}"
+            self.caminho = ARQ_PADRAO
         try:
             dados = json.loads(self.caminho.read_text(encoding="utf-8"))
             self.departamentos = {str(k): v for k, v in dados["departamentos"].items()}
             self.secoes = {str(k): v for k, v in dados["secoes"].items()}
             self.subsecoes = {str(k): v for k, v in dados["subsecoes"].items()}
+            self.origem = self.caminho.name
         except Exception as e:  # noqa: BLE001
             self.erro = f"não consegui ler {self.caminho.name}: {e}"
 
@@ -75,7 +97,7 @@ class Estrutura:
                 subs = [{"cod": cu, "nome": vu["nome"]}
                         for cu, vu in sorted(self.subsecoes.items(),
                                              key=lambda x: x[1]["nome"])
-                        if str(vu["sec"]) == cs]
+                        if str(vu["sec"]) == cs and (3, cu) not in self.sem_erp]
                 secoes.append({"cod": cs, "nome": vs["nome"], "subsecoes": subs})
             saida.append({**dep, "secoes": secoes})
         return saida
@@ -104,6 +126,12 @@ class Estrutura:
             return False, (
                 f"seção {sec} ({self.nome_sec(sec)}) pertence ao departamento "
                 f"{dep_esperado} ({self.nome_dep(dep_esperado)}), não ao {dep}")
+        for nivel, cod, nome in ((1, dep, self.nome_dep(dep)), (2, sec, self.nome_sec(sec)),
+                                 (3, sub, self.nome_sub(sub))):
+            if (nivel, cod) in self.sem_erp:
+                return False, (f"{('departamento', 'seção', 'subseção')[nivel - 1]} {cod} "
+                               f"({nome}) ainda não está cadastrada no ERP — cadastre no "
+                               "RADGe antes de usar como destino")
         return True, ""
 
     def completar(self, sub: str) -> tuple[str, str, str] | None:
@@ -125,8 +153,9 @@ class Estrutura:
         return " › ".join(p for p in partes if p)
 
 
-# Uma instância por processo: o arquivo não muda em runtime e a árvore é lida a
-# cada carregamento da tela de curadoria.
+# Uma instância por processo, refeita por `recarregar()` a cada alteração da
+# estrutura (scripts/estrutura.py chama). A árvore é lida a cada carregamento
+# da tela de curadoria.
 _estrutura: Estrutura | None = None
 
 
@@ -138,7 +167,7 @@ def estrutura() -> Estrutura:
 
 
 def recarregar() -> Estrutura:
-    """Depois de substituir o JSON, sem reiniciar o serviço."""
+    """Depois de alterar a estrutura, sem reiniciar o serviço."""
     global _estrutura
     _estrutura = Estrutura()
     return _estrutura

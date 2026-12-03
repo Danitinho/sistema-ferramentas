@@ -1,0 +1,149 @@
+{% extends "base.html" %}
+{% block title %}Distribuir divisão{% endblock %}
+{% block header_title %}Distribuir: {{ div.nome_origem }}{% endblock %}
+{% block breadcrumb %}<a href="/">Menu principal</a> · <a href="/reclassificacao/">Reclassificação</a> · <a href="/estrutura/">Estrutura</a> · Divisão{% endblock %}
+
+{% block extra_head %}
+<style>
+  .dv-topo { padding: 14px 18px; font-size: 14px; color: var(--ink-2); line-height: 1.6; }
+  .dv-barra { height: 6px; background: var(--surface-3); border-radius: 3px; overflow: hidden; margin-top: 8px; }
+  .dv-barra span { display: block; height: 100%; background: var(--success); width: 0; }
+  .dv-ctl { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 18px;
+    border-top: 1px solid var(--line); font-size: 13.5px; }
+  .dv-lin { display: grid; grid-template-columns: 26px 1fr; gap: 6px 10px; padding: 10px 18px;
+    border-top: 1px solid var(--line); outline: none; }
+  .dv-lin:focus { background: var(--accent-soft); }
+  .dv-lin.feito { background: var(--surface-2); }
+  .dv-prod { font-size: 14.5px; color: var(--ink); }
+  .dv-prod .c { font-family: var(--mono); font-size: 12px; color: var(--muted); margin-left: 6px; }
+  .dv-prod .st { font-size: 12.5px; color: var(--muted); margin-left: 8px; }
+  .dv-bts { grid-column: 2; display: flex; flex-wrap: wrap; gap: 6px; }
+  .dv-bts .btn { padding: 4px 10px; font-size: 13px; width: auto; }
+  .dv-ctl select, .dv-ctl .btn { width: auto; }
+  .dv-ctl select { max-width: 280px; }
+  .dv-bts .btn.escolhido { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+  .dv-bts .tecla { font-family: var(--mono); font-size: 11.5px; color: var(--muted); margin-right: 5px; }
+  @media (max-width: 600px) { .dv-bts .tecla { display: none; } }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="card card-flush full" style="max-width:var(--maxw-read)">
+  <div class="dv-topo">
+    A subseção <b>{{ div.sub_origem }} — {{ div.nome_origem }}</b> foi dividida em
+    {{ div.quando_fmt }} por {{ div.usuario }}. Escolha a subseção nova de cada produto: cada
+    escolha é uma confirmação da curadoria e o agente grava no ERP depois.
+    <div id="dv-prog" style="margin-top:8px"></div>
+    <div class="dv-barra"><span id="dv-barra"></span></div>
+    {% for f in filhos if not f.valido %}
+    <div class="alertx" style="margin-top:10px">{{ f.codigo }} {{ f.nome }}: {{ f.motivo }}.</div>
+    {% endfor %}
+  </div>
+  <div class="dv-ctl">
+    <label><input type="checkbox" id="so-pend" checked onchange="desenhar()"> só os que faltam</label>
+    <span style="flex:1"></span>
+    <button class="btn btn-secondary btn-sm" type="button" onclick="marcarTodos()">Marcar os que faltam</button>
+    <select id="dest-lote" aria-label="Subseção para os marcados">
+      {% for f in filhos %}<option value="{{ loop.index0 }}" {{ '' if f.valido else 'disabled' }}>{{ loop.index }} · {{ f.nome }}</option>{% endfor %}
+    </select>
+    <button class="btn btn-primary btn-sm" type="button" onclick="aplicarMarcados()">Aplicar aos marcados</button>
+  </div>
+  <div id="lista"></div>
+  <div class="dv-topo" style="font-size:13px;color:var(--muted)">Teclado: ↑ ↓ andam entre os produtos,
+    1 a {{ filhos | length }} escolhem a subseção do produto em foco.</div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+const DIV = {{ div.id }};
+const FILHOS = {{ filhos | tojson }};
+let ITENS = {{ itens | tojson }};
+const marcados = new Set();
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const fN = n => Number(n || 0).toLocaleString("pt-BR");
+
+const pendente = i => !i.pronto && (i.estado === "livre" || i.estado === "sem_destino");
+const mexivel = i => i.estado === "livre" || i.estado === "sem_destino";
+
+function desenhar() {
+  const so = $("so-pend").checked;
+  const feitos = ITENS.filter(i => !pendente(i)).length;
+  $("dv-prog").innerHTML = `<b>${fN(feitos)}</b> de <b>${fN(ITENS.length)}</b> produtos distribuídos`
+    + (feitos === ITENS.length && ITENS.length ? " — divisão concluída." : "");
+  $("dv-barra").style.width = ITENS.length ? `${100 * feitos / ITENS.length}%` : "0";
+  const vis = ITENS.filter(i => !so || pendente(i));
+  $("lista").innerHTML = vis.map(i => {
+    const bts = FILHOS.map((f, k) => `<button class="btn btn-secondary ${i.sub_novo === f.codigo ? "escolhido" : ""}"
+        ${f.valido && mexivel(i) ? "" : "disabled"} onclick="escolher('${esc(i.cod)}', ${k})"><span class="tecla">${k + 1}</span>${esc(f.nome)}</button>`).join("");
+    const st = !mexivel(i) ? `já ${i.estado === "concluido" ? "gravado no ERP" : i.estado}`
+      : i.pronto ? `confirmado em ${esc(i.destino_nome)}${i.curado_por ? " por " + esc(i.curado_por) : ""}` : "";
+    return `<div class="dv-lin ${pendente(i) ? "" : "feito"}" tabindex="0" data-cod="${esc(i.cod)}">
+      <input type="checkbox" ${marcados.has(i.cod) ? "checked" : ""} ${pendente(i) ? "" : "disabled"}
+        onchange="this.checked ? marcados.add('${esc(i.cod)}') : marcados.delete('${esc(i.cod)}')" aria-label="Marcar">
+      <div class="dv-prod">${esc(i.produto)}<span class="c">${esc(i.cod)}</span>${i.ativo ? "" : '<span class="st">inativo</span>'}<span class="st">${st}</span></div>
+      <div class="dv-bts">${bts}</div></div>`;
+  }).join("") || '<div class="empty-state">Nenhum produto faltando.</div>';
+}
+
+async function recarregar() {
+  const d = await fetch(`/reclassificacao/divisao/${DIV}/api/itens`).then(r => r.json());
+  ITENS = d.itens;
+  desenhar();
+}
+
+async function escolher(cod, k, proximo) {
+  const f = FILHOS[k], i = ITENS.find(x => x.cod === cod);
+  if (!f || !f.valido || !i || !mexivel(i)) return;
+  const url = i.pronto ? "/reclassificacao/curadoria/api/corrigir" : "/reclassificacao/curadoria/api/curar";
+  const corpo = i.pronto ? { cod, dep: f.dep, sec: f.sec, sub: f.codigo }
+                         : { cods: [cod], dep: f.dep, sec: f.sec, sub: f.codigo };
+  const d = await postJSON(url, corpo);
+  if (d.ok === false) { alert(d.erro || "Não consegui gravar."); return; }
+  marcados.delete(cod);
+  const foco = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.cod : null;
+  await recarregar();
+  if (proximo || foco === cod) focarProximo(cod);
+}
+
+function focarProximo(cod) {
+  const linhas = [...document.querySelectorAll(".dv-lin")];
+  const prox = linhas.find(l => l.dataset.cod !== cod && !l.classList.contains("feito")) || linhas[0];
+  if (prox) prox.focus();
+}
+
+function marcarTodos() {
+  ITENS.filter(pendente).forEach(i => marcados.add(i.cod));
+  desenhar();
+}
+
+async function aplicarMarcados() {
+  const k = Number($("dest-lote").value), f = FILHOS[k];
+  const cods = ITENS.filter(i => marcados.has(i.cod) && pendente(i)).map(i => i.cod);
+  if (!cods.length) { alert("Marque os produtos primeiro."); return; }
+  if (!confirm(`Colocar ${cods.length} produto(s) em "${f.nome}"?`)) return;
+  const d = await postJSON("/reclassificacao/curadoria/api/curar", { cods, dep: f.dep, sec: f.sec, sub: f.codigo });
+  if (d.ok === false) { alert(d.erro || "Não consegui gravar."); return; }
+  marcados.clear();
+  recarregar();
+}
+
+document.addEventListener("keydown", e => {
+  const lin = e.target.closest && e.target.closest(".dv-lin");
+  if (!lin || e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    const ls = [...document.querySelectorAll(".dv-lin")], i = ls.indexOf(lin);
+    const alvo = ls[i + (e.key === "ArrowDown" ? 1 : -1)];
+    if (alvo) { alvo.focus(); e.preventDefault(); }
+  } else if (/^[1-9]$/.test(e.key) && Number(e.key) <= FILHOS.length) {
+    e.preventDefault();
+    escolher(lin.dataset.cod, Number(e.key) - 1, true);
+  }
+});
+
+desenhar();
+const primeira = document.querySelector(".dv-lin:not(.feito)");
+if (primeira) primeira.focus();
+</script>
+{% endblock %}

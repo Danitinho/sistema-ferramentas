@@ -40,6 +40,9 @@ ENDPOINTS_ADMIN = {
     "reclassificacao.revogar_operador",
     # refaz pelo ERP os meses de venda que vieram de PDF
     "erp.painel_vendas_todas",
+    # a estrutura merceológica: incluir/excluir/dividir manda produtos de volta
+    # para a reclassificação
+    "estrutura.painel_aplicar", "estrutura.painel_confirmar_erp",
 }
 # Precisa de ACESSO AO AGENTE: o que manda o robô digitar no RADGe ou mexe no
 # controle dele. O painel /agente inteiro (menos a API da máquina, que tem

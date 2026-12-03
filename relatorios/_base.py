@@ -63,10 +63,27 @@ _estrutura = None
 
 
 def estrutura():
+    """A estrutura de hoje: `dados/estrutura.db` (editavel em /estrutura desde
+    03/12/2026), lida em mode=ro; sem ele, o JSON que foi a semente."""
     global _estrutura
     if _estrutura is None:
-        with open(os.path.join(DADOS, "estrutura_grupos.json"), encoding="utf-8") as f:
-            _estrutura = json.load(f)
+        caminho = os.path.join(DADOS, "estrutura.db")
+        if os.path.exists(caminho):
+            conn = sqlite3.connect("file:" + caminho.replace("\\", "/") + "?mode=ro", uri=True)
+            try:
+                nos = conn.execute("SELECT nivel, codigo, nome, pai FROM nos"
+                                   " WHERE excluido_em IS NULL").fetchall()
+            finally:
+                conn.close()
+            secs = {c: {"nome": n, "dep": p} for nv, c, n, p in nos if nv == 2}
+            _estrutura = {
+                "departamentos": {c: n for nv, c, n, p in nos if nv == 1},
+                "secoes": secs,
+                "subsecoes": {c: {"nome": n, "sec": p, "dep": (secs.get(p) or {}).get("dep")}
+                              for nv, c, n, p in nos if nv == 3}}
+        else:
+            with open(os.path.join(DADOS, "estrutura_grupos.json"), encoding="utf-8") as f:
+                _estrutura = json.load(f)
     return _estrutura
 
 

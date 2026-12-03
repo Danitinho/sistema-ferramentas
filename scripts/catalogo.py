@@ -768,6 +768,17 @@ def produtos_para_reclassificacao():
         conn.close()
 
 
+def contagem_por_grupo():
+    """{(dep, sec, sub): produtos} — onde os produtos estão HOJE no ERP. Para a
+    árvore da tela /estrutura."""
+    conn = _conn()
+    try:
+        return {(r[0] or "", r[1] or "", r[2] or ""): r[3] for r in conn.execute(
+            "SELECT dep, sec, sub, COUNT(*) FROM produtos GROUP BY dep, sec, sub")}
+    finally:
+        conn.close()
+
+
 def produtos_com_grupo():
     """[(codigo_barras, descricao, dep, sec, sub)] de todo o catálogo — a
     classificação de HOJE no ERP. A reclassificação usa para achar produto com

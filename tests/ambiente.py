@@ -58,6 +58,9 @@ class Ambiente:
         backup.DADOS_DIR = self.dados
         backup.BACKUP_DIR = os.path.join(self.tmp, "backups")
         backup.iniciar_agendador = lambda *a, **k: None
+        from scripts import estrutura
+        estrutura.DADOS_DIR = self.dados
+        estrutura.BANCO = self.caminho("estrutura.db")     # semeado do JSON do repositório
         # leitura do ERP: nada de conexão real, de senha real nem de agendador
         from scripts import erp_sql, erp_sync
         erp_sql.CONFIG = self.caminho("erp_sql.json")

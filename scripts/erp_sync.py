@@ -326,8 +326,34 @@ def sincronizar_catalogo(usuario=None):
                                    usuario=usuario or "sincronização")
     res = _medir("catalogo", rodar)
     if res.get("ok"):
+        conferir_estrutura()
         conferir_reclassificacao()
     return res
+
+
+SQL_GRUPOS = {1: "SELECT CodGrp1 AS cod, NomeGrupo1 AS nome FROM SubGrupo1",
+              2: "SELECT CodGrp2 AS cod, NomeGrupo2 AS nome FROM SubGrupo2",
+              3: "SELECT CodGrp3 AS cod, NomeGrupo3 AS nome FROM SubGrupo3"}
+
+
+def ler_grupos_erp():
+    """{1: {cod: nome}, 2: {...}, 3: {...}} — os grupos cadastrados no RADGe
+    (listas soltas: o ERP não guarda qual seção é de qual departamento)."""
+    return {n: {str(r["cod"]): (r["nome"] or "").strip() for r in erp_sql.ler(sql)}
+            for n, sql in SQL_GRUPOS.items()}
+
+
+def conferir_estrutura():
+    """Marca cada nó da estrutura (scripts/estrutura.py) como existente ou não
+    no ERP. Nó que falta no ERP não serve de destino na reclassificação."""
+    def rodar():
+        from scripts import estrutura
+        r = estrutura.atualizar_situacao_erp(ler_grupos_erp())
+        r["msg"] = ("Todos os grupos da estrutura existem no ERP." if not r["falta_no_erp"]
+                    else f"{r['falta_no_erp']} grupo(s) da estrutura ainda não cadastrado(s) "
+                         "no ERP — não servem de destino até existirem lá.")
+        return r
+    return _medir("estrutura", rodar)
 
 
 def conferir_reclassificacao():
@@ -427,7 +453,7 @@ def sincronizar_fornecedores(usuario=None):
 
 
 PARTES = ("catalogo", "vendas", "fornecedores")
-SITUACOES = PARTES + ("conferencia",)      # a conferência roda junto do catálogo
+SITUACOES = PARTES + ("estrutura", "conferencia")   # rodam junto do catálogo
 
 
 def sincronizar(partes=PARTES, todos_meses=False, usuario=None):

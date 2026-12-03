@@ -395,7 +395,10 @@ class FilaBanco:
                              # escolheu outro destino. Só a partir de 30/10/2026:
                              # a sugestão de antes é sobrescrita ao curar, então
                              # não há como saber isso para as decisões antigas.
-                             ("curado_acao", "TEXT")):
+                             ("curado_acao", "TEXT"),
+                             # divisão de subseção (estrutura.divisoes.id): o
+                             # produto espera ir para uma das subseções novas
+                             ("divisao_id", "INTEGER")):
             if coluna not in tem_i:
                 self.con.execute(f"ALTER TABLE itens ADD COLUMN {coluna} {tipo}")
 
@@ -1463,6 +1466,136 @@ class FilaBanco:
             "mais_perto": a["mais_perto"],
             "algum_departamento_concluido": bool(a["departamentos_concluidos"]),
         }
+
+    # ── mudança na estrutura merceológica ────────────────────────────────────
+    def realocar(self, trios: list, motivo: str, por: str = "", aplicar: bool = False,
+                 divisao_id: int | None = None) -> dict:
+        """Manda para a reclassificação os produtos de lugares que deixaram de
+        existir na estrutura (subseção excluída ou dividida — `trios` são os
+        (dep, sec, sub) que saíram). Pedido do usuário, 03/12/2026.
+
+        Afetado = está nesse lugar HOJE no ERP (catálogo) ou tem destino nele
+        no lote. Para cada um:
+          • fora do lote → entra (sem destino, REVISAR, `pronto=0`);
+          • no lote, em qualquer estado → perde o destino e volta à curadoria
+            (`sem_destino`, `pronto=0`), inclusive concluído: o lugar em que
+            ele foi gravado não existe mais;
+          • `reservado` (o agente gravando agora) → nada é feito e a operação
+            inteira é RECUSADA (`em_gravacao`): mexer no meio de uma gravação
+            deixaria o ERP e o lote discordando.
+        `divisao_id` marca os produtos de uma divisão: a tela de distribuição
+        (/reclassificacao/divisao/<id>) os lista. Sem `aplicar`, é a prévia.
+        """
+        from scripts import catalogo
+
+        alvo = {tuple(str(x or "") for x in t) for t in trios}
+        if not alvo:
+            return {"ok": True, "afetados": 0, "entram": 0, "voltam": 0, "em_gravacao": 0,
+                    "amostra": []}
+        vendidos, _ = codigos_com_venda()
+        vendidos = vendidos or set()
+        no_erp = {}
+        for p in catalogo.produtos_para_reclassificacao():
+            trio = (p["dep"] or "", p["sec"] or "", p["sub"] or "")
+            if trio in alvo:
+                no_erp[_chave_cb(p["codigo_barras"])] = (p, {_chave_cb(b) for b in p["barras"]})
+        with self.lock:
+            lote = self.con.execute(
+                "SELECT cod, produto, estado, dep_novo, sec_novo, sub_novo, dep_atual,"
+                " sec_atual, sub_atual FROM itens").fetchall()
+        por_chave = {_chave_cb(r["cod"]): r for r in lote}
+        voltam, entram, gravando = {}, [], []
+        for r in lote:
+            destino = (r["dep_novo"] or "", r["sec_novo"] or "", r["sub_novo"] or "")
+            if destino in alvo:
+                voltam[r["cod"]] = r
+        for k, (p, chaves) in no_erp.items():
+            r = next((por_chave[c] for c in chaves if c in por_chave), None)
+            if r is None:
+                entram.append(p)
+            elif not (r["dep_novo"] or r["sec_novo"] or r["sub_novo"]):
+                # está ali no ERP e ainda sem destino: só ganha o motivo (e a
+                # divisão). Quem já tem destino válido noutro lugar fica como está.
+                voltam.setdefault(r["cod"], r)
+        gravando = [c for c, r in voltam.items() if r["estado"] == RESERVADO]
+        amostra = ([{"cod": c, "produto": r["produto"] or "", "estado": r["estado"],
+                     "acao": "volta à curadoria"} for c, r in list(voltam.items())[:150]]
+                   + [{"cod": p["codigo_barras"], "produto": p["descricao"] or "",
+                       "estado": "fora do lote", "acao": "entra no lote"} for p in entram[:150]])
+        resumo = {"ok": True, "afetados": len(voltam) + len(entram), "voltam": len(voltam),
+                  "entram": len(entram), "em_gravacao": len(gravando),
+                  "concluidos": sum(1 for r in voltam.values() if r["estado"] == CONCLUIDO),
+                  "amostra": amostra}
+        if gravando:
+            resumo["ok"] = False
+            resumo["erro"] = (f"{len(gravando)} produto(s) afetado(s) estão sendo gravados "
+                              "pelo agente agora. Pause as máquinas no painel da "
+                              "reclassificação (ou espere o bloco terminar) e tente de novo.")
+            return resumo
+        if not aplicar:
+            return resumo
+        desde = f"{VENDA_DESDE}-01"
+        base = f"{motivo} ({time.strftime('%d/%m/%Y')})"
+        with self.lock:
+            self.con.execute("BEGIN IMMEDIATE")
+            try:
+                n_volta = 0
+                for cod in voltam:
+                    cur = self.con.execute(
+                        "UPDATE itens SET estado=?, pronto=0, dep_novo=NULL, sec_novo=NULL,"
+                        " sub_novo=NULL, confianca='REVISAR', ordem_conf=?, base=?,"
+                        " situacao=NULL, operador=NULL, reservado_em=NULL, expira_em=NULL,"
+                        " curado_em=NULL, curado_por=NULL, curado_nota=NULL, curado_acao=NULL,"
+                        " divisao_id=? WHERE cod=? AND estado<>?",
+                        (SEM_DESTINO, ORDEM_CONF["REVISAR"], base, divisao_id, cod, RESERVADO))
+                    n_volta += cur.rowcount
+                for p in entram:
+                    chaves = {_chave_cb(b) for b in p["barras"]}
+                    ativo = 1 if (chaves & vendidos or (p["ultima_entrada"] or "") >= desde) else 0
+                    self.con.execute(
+                        "INSERT OR IGNORE INTO itens (cod, produto, ativo, ano, dep_atual,"
+                        " sec_atual, sub_atual, confianca, ordem_conf, base, estado, pronto,"
+                        " sug_conf, sug_base, divisao_id)"
+                        " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (p["codigo_barras"], p["descricao"] or "", ativo, "", p["dep"] or "",
+                         p["sec"] or "", p["sub"] or "", "REVISAR", ORDEM_CONF["REVISAR"], base,
+                         SEM_DESTINO, 0, "REVISAR", base, divisao_id))
+                self._evento("estrutura", "", por or "estrutura",
+                             f"{motivo}: {n_volta} voltaram à curadoria, {len(entram)} entraram")
+                self.con.commit()
+            except Exception:
+                self.con.rollback()
+                raise
+        resumo.update({"voltaram": n_volta, "entraram": len(entram),
+                       "cods": list(voltam) + [p["codigo_barras"] for p in entram]})
+        return resumo
+
+    def marcar_divisao(self, cods: list, divisao_id: int) -> int:
+        """Liga os produtos realocados à divisão que os tirou do lugar."""
+        with self.lock:
+            n = 0
+            for cod in cods:
+                n += self.con.execute("UPDATE itens SET divisao_id=? WHERE cod=?",
+                                      (int(divisao_id), cod)).rowcount
+            self.con.commit()
+            return n
+
+    def contagem_por_destino(self) -> dict:
+        """{(dep, sec, sub): itens do lote com destino ali, ainda não gravados}."""
+        with self.lock:
+            return {(r[0] or "", r[1] or "", r[2] or ""): r[3] for r in self.con.execute(
+                "SELECT dep_novo, sec_novo, sub_novo, COUNT(*) FROM itens"
+                " WHERE estado IN (?,?,?,?) AND sub_novo IS NOT NULL"
+                " GROUP BY dep_novo, sec_novo, sub_novo",
+                (LIVRE, RESERVADO, FALHOU, SIMULADO))}
+
+    def itens_da_divisao(self, divisao_id: int) -> list:
+        """Os produtos de uma divisão de subseção, para a tela de distribuição."""
+        with self.lock:
+            return [dict(r) for r in self.con.execute(
+                "SELECT cod, produto, ativo, estado, pronto, dep_novo, sec_novo, sub_novo,"
+                " curado_por, dep_atual, sec_atual, sub_atual FROM itens WHERE divisao_id=?"
+                " ORDER BY ativo DESC, produto", (int(divisao_id),))]
 
     # ── conferência dos concluídos contra o ERP ──────────────────────────────
     def conferir_com_catalogo(self, aplicar: bool = False, por: str = "",
