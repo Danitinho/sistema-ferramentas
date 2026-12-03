@@ -31,6 +31,7 @@ rotas, que decide a ordem (ver `estrutura_routes`).
 Convenções da seção 6: datas ISO, soft-delete, auditoria (`alteracoes`).
 Camada de lógica: NÃO importa Flask.
 """
+import difflib
 import json
 import os
 import re
@@ -150,6 +151,32 @@ def normalizar(nome):
     return re.sub(r"\s+", " ", s).strip().upper()
 
 
+_PARADAS = {"E", "DE", "DA", "DO", "DAS", "DOS", "A", "O", "EM", "PARA", "P", "C", "COM"}
+
+
+def _palavras(nome):
+    s = re.sub(r"\([^)]*\)", " ", normalizar(nome))      # o que está entre parênteses é detalhe
+    s = re.sub(r"[^A-Z0-9]+", " ", s)
+    return [p[:-1] if len(p) > 3 and p.endswith("S") else p
+            for p in s.split() if p not in _PARADAS]
+
+
+def nomes_equivalentes(a, b):
+    """O nome daqui e o do ERP dizem a mesma coisa? Tolera o que o RADGe faz
+    com os nomes (conferido nos 157 grupos em 03/12/2026): acento e caixa,
+    plural ("DOMESTICA"), hífen e barra ("POS BANHO"), "e"/"a" a mais ou a
+    menos, complemento entre parênteses ("AUTOMOTIVO" × "Automotivo (Carro e
+    Moto)"), um nome contido no outro ("CERVEJAS ESPECIAIS") e abreviação ou
+    erro de digitação ("HORTFRUT", "INCETICIDAS" — semelhança >= 0,8). Sobra
+    só o que é outro grupo: o 242 é "Aves e Peixes" aqui e "SUINOS E AVES" lá."""
+    pa, pb = _palavras(a), _palavras(b)
+    if not pa or not pb:
+        return normalizar(a) == normalizar(b)
+    if pa == pb or set(pa) <= set(pb) or set(pb) <= set(pa):
+        return True
+    return difflib.SequenceMatcher(None, " ".join(pa), " ".join(pb)).ratio() >= 0.8
+
+
 # ── Leitura ───────────────────────────────────────────────────────────────────
 def _ativos(conn):
     return conn.execute("SELECT * FROM nos WHERE excluido_em IS NULL").fetchall()
@@ -224,7 +251,7 @@ def arvore(contagem_erp=None, contagem_lote=None):
     def base(n):
         return {"nivel": n["nivel"], "codigo": n["codigo"], "nome": n["nome"],
                 "no_erp": n["no_erp"], "erp_nome": n["erp_nome"] or "",
-                "erp_difere": bool(n["erp_nome"]) and normalizar(n["erp_nome"]) != normalizar(n["nome"]),
+                "erp_difere": bool(n["erp_nome"]) and not nomes_equivalentes(n["nome"], n["erp_nome"]),
                 "divisao_id": n["divisao_id"], "produtos_erp": 0, "no_lote": 0}
 
     chave = lambda n: normalizar(n["nome"])          # noqa: E731

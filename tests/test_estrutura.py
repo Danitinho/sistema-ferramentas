@@ -64,6 +64,19 @@ class TestCadastro(_Base):
         self.assertTrue(est.validar(DEP, SEC, SUB)[0])
         self.assertFalse(est.validar("7", "22", "22")[0])     # a armadilha dos códigos segue valendo
 
+    def test_nome_diferente_so_quando_e_outro_grupo(self):
+        eq = self.e.nomes_equivalentes
+        for aqui, erp in (("Açúcar e Adoçantes", "AÇUCAR E ADOÇANTES"),
+                          ("Utilidades Domésticas", "UTILIDADES DOMESTICA"),
+                          ("Banho e Pós-Banho", "BANHO E POS BANHO"),
+                          ("Automotivo (Carro e Moto)", "AUTOMOTIVO"),
+                          ("Cervejas Especiais/Artesanais", "CERVEJAS ESPECIAIS"),
+                          ("Hortifrúti (FLV)", "HORTFRUT"),
+                          ("Inseticidas e Aromatizantes", "INCETICIDAS E AROMATIZANTES")):
+            self.assertTrue(eq(aqui, erp), (aqui, erp))
+        self.assertFalse(eq("Aves e Peixes", "SUINOS E AVES"))
+        self.assertFalse(eq("Bebidas", "LIMPEZA"))
+
     def test_incluir_renomear_e_codigo_que_falta_no_erp(self):
         ok, msg, _ = self.e.incluir(3, "9001", "Pães sem glúten", SEC, "t", no_erp=0)
         self.assertTrue(ok, msg)

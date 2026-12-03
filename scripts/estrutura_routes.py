@@ -112,7 +112,7 @@ def _executar(d, aplicar):
         if no_erp == 0:
             aviso = ("Esse código ainda não existe no ERP: o grupo fica marcado 'falta "
                      "cadastrar no ERP' e não serve de destino até ser cadastrado no RADGe.")
-        elif erp_nome and estrutura.normalizar(erp_nome) != estrutura.normalizar(d.get("nome")):
+        elif erp_nome and not estrutura.nomes_equivalentes(d.get("nome"), erp_nome):
             aviso = (f"No ERP esse código se chama '{erp_nome}'. Confira se é o grupo certo: "
                      "o produto será gravado nesse código.")
         if not aplicar:
