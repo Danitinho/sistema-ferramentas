@@ -2504,16 +2504,18 @@ locais continuam sendo a fonte de quem os consome — muda só quem os alimenta.
   30/10 e os PDFs):
   - **catálogo** ← `Produtos` + `ProdutosTabPreco` + `TabelaNCM` +
     `SubGrupo1/2/3` + `ProdutosCodFor` (fornecedor padrão), ~97 mil produtos
-    em ~10 s. **Venda = `ProdutosTabPreco.ValorVendaCaixa` da TABELA 1**
-    (`CodTabela = 1`) — o preço que o caixa cobra, já com a promoção. Decisão
-    do usuário (03/12/2026): "a tabela 1 é o preço correto". O
-    `Produtos.ValorVendaCaixa` (o que o TXT trazia) fica desatualizado:
-    produto novo aparece com 0 lá. Na tabela 1, `PrecoVenda` é o preço
-    normal e só difere do `ValorVendaCaixa` com `Promocao = 'S'` (ex.: Kit
-    Kat 7,49 normal, 6,49 no caixa); ele e o fim da promoção vão em `extras`
-    (`Promocao`, `PrecoNormal`, `FimPromocao`) **só quando o caixa cobra
-    menos que o normal** — o ERP deixa `Promocao='S'` em ~19 mil produtos,
-    muitos com o mesmo preço e fim em 2099. A tabela 2 não é usada.
+    em ~10 s. **Venda = `ProdutosTabPreco.PrecoVenda` da TABELA 1**
+    (`CodTabela = 1`) — o preço de prateleira. Decisões do usuário
+    (03/12/2026): "a tabela 1 é o preço correto", e a Coca Zero lata
+    (7894900700015) é 4,49, não 4,00. **Não use o `ValorVendaCaixa`** dessa
+    tabela: ele traz o desconto de ATACADO (4,00 = 4,49 − 0,49 da faixa em
+    `ProdutosTabPrecoPromQtde`; dos 4.389 produtos em que ele é menor que o
+    `PrecoVenda`, 4.311 têm faixa de atacado). Nem o `Produtos.ValorVendaCaixa`
+    (o do TXT): fica desatualizado, produto novo aparece com 0. O `Promocao='S'`
+    do ERP não quer dizer promoção (está em ~19 mil produtos, fim em 2099).
+    O preço de atacado e a quantidade mínima vão em `extras`
+    (`PrecoAtacado`, `AtacadoAPartirDe`, faixa da tabela 1). A tabela 2 não é
+    usada.
     Custo = `Produtos.PrecoCustoAquisicao` (98% igual ao TXT), NCM via
     `CodNCM` (100%), grupos 95% (o resto mudou depois de 30/10).
     Barra2–4, UN, nomes dos grupos, CodFor e Descontinuado também em `extras`.

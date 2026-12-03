@@ -17,14 +17,18 @@ para NÃO mexer em quem consome esses dados:
   • TXT e PDF continuam funcionando como alternativa manual.
 
 O que vem de onde (conferido contra o TXT de 30/10 e os PDFs, 03/12/2026):
-  • catálogo ← `Produtos` (+ `ProdutosTabPreco`, `TabelaNCM`, `SubGrupo1/2/3`,
-    `ProdutosCodFor`). VENDA = `ProdutosTabPreco.ValorVendaCaixa` da TABELA 1
-    — o preço que o caixa cobra, já com a promoção (decisão do usuário,
-    03/12/2026: "a tabela 1 é o preço correto"). O `Produtos.ValorVendaCaixa`,
-    que o TXT trazia, fica desatualizado (produto novo aparece com 0 lá). Na
-    mesma tabela, `PrecoVenda` é o preço normal: difere só quando
-    `Promocao = 'S'` e vai para `extras` (PrecoNormal, FimPromocao). Custo =
-    `Produtos.PrecoCustoAquisicao` (98% igual ao TXT), NCM 100%.
+  • catálogo ← `Produtos` (+ `ProdutosTabPreco`, `ProdutosTabPrecoPromQtde`,
+    `TabelaNCM`, `SubGrupo1/2/3`, `ProdutosCodFor`). VENDA = `PrecoVenda` da
+    TABELA DE PREÇO 1 (`ProdutosTabPreco`, `CodTabela = 1`) — o preço de
+    prateleira (decisões do usuário, 03/12/2026: "a tabela 1 é o preço
+    correto"; Coca Zero lata 7894900700015 = 4,49). NÃO use o `ValorVendaCaixa`
+    da mesma tabela: ele traz o preço com desconto de ATACADO (Coca Zero 4,00;
+    dos 4.389 produtos em que ele é menor, 4.311 têm faixa em
+    `ProdutosTabPrecoPromQtde`). Nem o `Produtos.ValorVendaCaixa`, que o TXT
+    trazia: fica desatualizado (produto novo aparece com 0 lá). O preço de
+    atacado e a quantidade mínima vão em `extras` (PrecoAtacado,
+    AtacadoAPartirDe). Custo = `Produtos.PrecoCustoAquisicao` (98% igual ao
+    TXT), NCM 100%.
   • vendas ← `TBL_MYBI_VENDAS_ACRESCIMO_DESCONTO`, a tabela de BI do ERP
     (recalculada toda madrugada, ~02:00 — não é a tabela do caixa). Filtro
     LOJAS 1 e 3 (`CodLoja IN (1, 3)`) e `TipoVenda = 'VENDA'`: é o que a Curva
@@ -79,8 +83,8 @@ ATRASO_VENDAS_H = 36
 # ── Consultas (só SELECT; `erp_sql.ler` recusa o resto) ───────────────────────
 SQL_CATALOGO = """
 SELECT p.CodProd, p.Barra1, p.Barra2, p.Barra3, p.BARRA4, p.Descricao, p.UN,
-       t1.ValorVendaCaixa AS VendaTab1, t1.PrecoVenda AS PrecoNormalTab1,
-       t1.Promocao AS PromocaoTab1, t1.DataFinalPromocao AS FimPromocaoTab1,
+       t1.PrecoVenda AS VendaTab1,
+       atq.PrecoFinalPromocaoTemporaria AS AtacadoPreco, atq.QuantInicial AS AtacadoQtd,
        p.PrecoCustoAquisicao, p.PrecoKit,
        p.CodGrp1, p.CodGrp2, p.CodGrp3, n.NCM,
        p.DataUltimaEntrada, p.DataUltimaEntrada_ant, p.DataCadastro, p.Atualizado,
@@ -91,6 +95,10 @@ LEFT JOIN TabelaNCM n  ON n.CodNCM  = p.CodNCM
 LEFT JOIN SubGrupo1 g1 ON g1.CodGrp1 = p.CodGrp1
 LEFT JOIN SubGrupo2 g2 ON g2.CodGrp2 = p.CodGrp2
 LEFT JOIN SubGrupo3 g3 ON g3.CodGrp3 = p.CodGrp3
+OUTER APPLY (SELECT TOP 1 q.QuantInicial, q.PrecoFinalPromocaoTemporaria
+             FROM ProdutosTabPrecoPromQtde q
+             WHERE q.CodProd = p.CodProd AND q.CodTabela = 1
+             ORDER BY q.QuantInicial) atq
 OUTER APPLY (SELECT TOP 1 c.CodFor FROM ProdutosCodFor c
              WHERE c.CodProd = p.CodProd
              ORDER BY CASE WHEN c.fornecedorPadrao = 1 THEN 0 ELSE 1 END,
@@ -156,17 +164,14 @@ def registro_catalogo(linha):
     if linha.get("Descontinuado"):
         extras["Descontinuado"] = "SIM"
     venda = _dinheiro(linha.get("VendaTab1"))
-    normal = _dinheiro(linha.get("PrecoNormalTab1"))
-    if (linha.get("PromocaoTab1") or "").strip().upper() == "S" and venda and normal             and normal - venda >= 0.01:
-        # Promoção DE VERDADE: o caixa cobra menos que o preço normal. A marca
-        # `Promocao='S'` sozinha não basta — o ERP a deixa em ~19 mil produtos,
-        # muitos com o normal igual ao do caixa e fim em 2099. `venda` já é o
-        # promocional; o normal e o fim ficam à mão ("de/por").
-        extras["Promocao"] = "SIM"
-        extras["PrecoNormal"] = f"{normal:.2f}"
-        fim = _data(linha.get("FimPromocaoTab1"))
-        if fim and not fim.startswith("2099"):
-            extras["FimPromocao"] = fim
+    atacado = _dinheiro(linha.get("AtacadoPreco"))
+    if atacado and venda and venda - atacado >= 0.01:
+        # Desconto por quantidade (atacado): fica à mão, mas NUNCA no lugar do
+        # preço de prateleira — foi esse o erro da Coca Zero a 4,00.
+        extras["PrecoAtacado"] = f"{atacado:.2f}"
+        qtd = linha.get("AtacadoQtd")
+        if qtd:
+            extras["AtacadoAPartirDe"] = _texto(round(float(qtd), 3))
     return {
         "codigo_barras": _texto(linha.get("Barra1")),
         "codigo_interno": _texto(linha.get("CodProd")),
