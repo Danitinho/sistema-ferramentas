@@ -44,7 +44,7 @@ from agente.entradas import DriverEntradas, _data, _int
 from agente.servidor import Cliente, ErroServidor, TokenInvalido
 from agente.tecla_esc import esc_segurado
 
-VERSAO = "1.5"
+VERSAO = "1.7"
 PASTA = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -96,8 +96,11 @@ def nf_abrir_ultima(ag, params):
     caixa = drv.buscar()
     if caixa:
         ag.log(f"O ERP respondeu à busca: {caixa}")
-    drv.abrir_grade()
-    linhas = drv.varrer()
+    if "nenhum registro" in erp_base.normalizar(caixa):
+        linhas = []                     # o próprio ERP disse que não há nota: nem abre a grade
+    else:
+        drv.abrir_grade()
+        linhas = drv.varrer()
     abertas = [l for l in linhas if l["aberta"]]
     ag.log(f"{len(linhas)} nota(s) na lista, {len(abertas)} aberta(s).")
     base = {"tipo": tipo, "fornecedor": forn, "fornecedor_nome": nome,

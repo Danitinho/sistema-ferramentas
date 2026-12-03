@@ -57,3 +57,6 @@ logs/
 # Perdas da loja e certificado HTTPS (a CHAVE da CA nunca vai para o git)
 dados/perdas.db
 dados/tls/
+
+# Relatorios avulsos: os scripts vao para o git, as saidas (dado da loja) nao
+relatorios/saida/

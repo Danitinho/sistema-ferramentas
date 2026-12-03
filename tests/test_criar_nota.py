@@ -275,6 +275,34 @@ class TestRoteiroDoAgente(unittest.TestCase):
         self.assertIn("Informe a série", str(cm.exception))
         self.assertEqual(drv.passos[-1], "cancelar")
 
+    def test_fornecedor_sem_nota_nenhuma_cria(self):
+        # o ERP avisa "Nenhum Registro foi Encontrado" e a grade fica vazia;
+        # ler a grade aí falhava na situação (pedidos #222-224)
+        drv = DriverFalso()
+        drv.buscar = lambda: "Nenhum Registro foi Encontrado usando o filtro (CodFor=3126)"
+
+        def nao_pode_varrer():
+            raise AssertionError("não devia ler a grade de uma busca vazia")
+        drv.varrer = nao_pode_varrer
+        drv.abrir_grade = nao_pode_varrer
+        res = self.g.nf_criar_nota(AgenteFalso(drv), self.prm)
+        self.assertTrue(res["criada"])
+        aberta = self.g.nf_abrir_ultima(AgenteFalso(DriverFalso()), {"fornecedor": "3126"})
+        self.assertFalse(aberta["encontrada"])
+
+    def test_linha_vazia_nao_pergunta_a_situacao(self):
+        from agente.entradas import DriverEntradas, ErroTela
+        drv = DriverEntradas.__new__(DriverEntradas)
+        drv.ler_campos = lambda nomes: {n: "" for n in nomes}
+
+        def aberta():
+            raise ErroTela("1-Aberto desmarcado, 2-Fechado desmarcado")
+        drv.aberta = aberta
+        self.assertFalse(drv.ler_linha(-1)["aberta"])
+        drv.ler_campos = lambda nomes: {n: ("10" if n == "numero" else "") for n in nomes}
+        with self.assertRaises(ErroTela):          # com nota, a leitura continua exigida
+            drv.ler_linha(0)
+
     def test_sem_autorizacao_nao_toca_no_erp(self):
         drv = DriverFalso()
         with self.assertRaises(self.g.ErroPedido):

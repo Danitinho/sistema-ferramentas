@@ -1187,7 +1187,7 @@ function htmlGrupo(g) {
         <div style="margin-top:8px">
         ${sabeCriar
           ? `<button class="btn btn-primary btn-sm" onclick="criarNota('${c}')" ${bloqueado ? "disabled" : ""}>Criar ${perda ? "a nota de perda" : "a nota de vencido"} no ERP</button>`
-          : `<span class="rd-aviso">O agente de ${escH(m.apelido)} ainda não sabe criar a nota: atualize o agente nessa máquina (versão 1.5 ou mais nova) e abra-o de novo — ou crie a nota no ERP à mão.</span>`}
+          : `<span class="rd-aviso">O agente de ${escH(m.apelido)} ainda não sabe criar a nota: atualize o agente nessa máquina (versão 1.7 ou mais nova) e abra-o de novo — ou crie a nota no ERP à mão.</span>`}
         <button class="btn btn-secondary btn-sm" onclick="abrirNotaForn('${c}')" ${bloqueado ? "disabled" : ""}>Procurar de novo</button>
         </div></div>`;
   } else if (e.etapa === "criando") {

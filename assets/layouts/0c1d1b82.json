@@ -1,0 +1,98 @@
+{
+  "nome": "OFERTA BLACK FRIDAY",
+  "imagem_base": "layout_525048b7.png",
+  "contorno_preto": true,
+  "contorno_largura": 6,
+  "debug_areas": false,
+  "campos": [
+    {
+      "area": [
+        20,
+        258,
+        1036,
+        628
+      ],
+      "cor": [
+        0,
+        0,
+        0
+      ],
+      "fonte_path": "",
+      "id": "nome_produto",
+      "label": "nome produto",
+      "maiusculo": true,
+      "opcional": false,
+      "tipo": "texto"
+    },
+    {
+      "area": [
+        202,
+        733,
+        854,
+        974
+      ],
+      "centavos_ajustado": true,
+      "cor": [
+        0,
+        0,
+        0
+      ],
+      "cor_x": [
+        180,
+        0,
+        0
+      ],
+      "fonte_path": "assets/impact.ttf",
+      "id": "preço anterior",
+      "label": "anterior",
+      "maiusculo": true,
+      "opcional": false,
+      "tipo": "texto_riscado"
+    },
+    {
+      "area_centavos": [
+        817,
+        1026,
+        968,
+        1181
+      ],
+      "area_inteiro": [
+        326,
+        1020,
+        810,
+        1341
+      ],
+      "centavos_ajustado": true,
+      "cor": [
+        245,
+        10,
+        10
+      ],
+      "fonte_path": "assets/impact.ttf",
+      "id": "VALOR",
+      "label": "VALOR",
+      "maiusculo": false,
+      "opcional": false,
+      "tipo": "preco_split"
+    },
+    {
+      "area": [
+        817,
+        1236,
+        946,
+        1341
+      ],
+      "cor": [
+        0,
+        0,
+        0
+      ],
+      "fonte_path": "",
+      "id": "UNIDADE",
+      "label": "UN",
+      "maiusculo": false,
+      "opcional": false,
+      "tipo": "texto"
+    }
+  ]
+}

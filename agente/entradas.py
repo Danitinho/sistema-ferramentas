@@ -410,9 +410,14 @@ class DriverEntradas:
 
     def ler_linha(self, i):
         v = self.ler_campos(["numero", "lancamento", "entrada", "emissao", "valor"])
+        # Sem registro (busca vazia), nenhum botão da Situação fica marcado e
+        # aberta() acusaria leitura impossível — foi o erro do fornecedor sem
+        # nota nenhuma (pedidos #222-224, 05/11/2026). Sem número nem
+        # lançamento não há nota: não se pergunta a situação.
+        tem = bool(v["numero"] or v["lancamento"])
         return {"numero": v["numero"] or "", "lancamento": v["lancamento"] or "",
                 "entrada": v["entrada"] or "", "emissao": v["emissao"] or "",
-                "valor": v["valor"] or "", "aberta": self.aberta(), "i": i}
+                "valor": v["valor"] or "", "aberta": self.aberta() if tem else False, "i": i}
 
     @staticmethod
     def _chave(l):

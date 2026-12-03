@@ -2085,7 +2085,7 @@ e o fornecedor da nota não é comparado.
   propósito: um agente antigo ignoraria o parâmetro e cairia em "pedido sem
   fornecedor"; com nome próprio ele só não pega o pedido.
 
-### `nf.criar_nota {tipo, fornecedor, meses[], estoque, modelo, modelo_setas, serie, dcpoa?, busca_dcpoa?, simular}` (agente v1.5, 05/11/2026)
+### `nf.criar_nota {tipo, fornecedor, meses[], estoque, modelo, modelo_setas, serie, dcpoa?, busca_dcpoa?, simular}` (agente v1.7, 05/11/2026; a v1.5 não achava o Modelo nem cancelava a nota, a v1.6 falhava com fornecedor sem nota nenhuma)
 Cria a nota interna (tipo 3) quando não há nota aberta que sirva. **Grava**:
 exige `autorizado_por`. Pedido do usuário: só com o consentimento da pessoa,
 pelo botão "Criar a nota… no ERP" da rodada do `/vencidos`.
@@ -2122,6 +2122,11 @@ pelo botão "Criar a nota… no ERP" da rodada do `/vencidos`.
 - **O Cancelar da nota pergunta SEM "?"**: "Deseja Cancelar a Inclusão
   pendente" (`TfrmMensagens`) — leva Sim. A 1a versão exigia o "?" e
   respondia Não, deixando a nota em edição.
+- **Fornecedor sem nota nenhuma**: a busca responde "Nenhum Registro foi
+  Encontrado" e o agente nem abre a grade (`nf_abrir_ultima`). Antes ele lia
+  a grade vazia, nenhum botão da Situação vinha marcado e `aberta()` acusava
+  leitura impossível (pedidos #222-224). `ler_linha` também não pergunta mais
+  a situação de linha sem número nem lançamento.
 - Erro antes do Salvar sai com `nada gravado:`; erro depois do clique no
   Salvar diz para conferir a tela antes de pedir de novo (e o pedido repetido
   acha a nota, se ela foi criada).
@@ -2429,3 +2434,20 @@ CA**:
   nenhum valor fora de 2 casas e `valor_pago`/`valor_alocado` batendo com as
   alocações — a soma com `ROUND(...,2)` no SQL e a tolerância `_EPS` já
   seguravam. Por isso a migração para centavos inteiros NÃO foi feita.
+
+---
+
+## 23. Relatórios avulsos (`relatorios/`)
+
+Pasta para relatórios e documentos pedidos sob demanda ("faça um relatório
+de …") sobre os dados da loja. **Não é parte do sistema web** e **não muda o
+código-fonte**: pedido de relatório avulso nunca mexe em `scripts/`,
+`templates/`, `app.py` nem nos bancos. Detalhes em `relatorios/README.md`.
+- Um script por relatório: `relatorios/AAAA-MM-DD_<tema>.py`, rodado da raiz
+  (`python relatorios/<arquivo>.py`). Saída em `relatorios/saida/` (fora do git).
+- Dado só por `relatorios/_base.py` (`ler`, `conectar`): bancos abertos com
+  `mode=ro` + `query_only` — escrita é recusada pelo SQLite. Nunca importar o
+  `app` nem `scripts/*` (roda migrações).
+- Cruzar bancos em memória (dict), não com JOIN via ATTACH: o catálogo não
+  tem índice em `codigo_interno` e o JOIN com vendas leva ~2 min.
+- Todo relatório diz de quando é o dado (`foto_catalogo()`, último mês de vendas).
