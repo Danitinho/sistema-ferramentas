@@ -392,6 +392,30 @@ def rev_aplicar():
         por=_usuario()))
 
 
+# Produtos com venda/entrada em 2026, fora da estrutura nova e fora do lote
+# (seção 10-B). Prévia e aplicar, como a revisão; nada sai aprovado.
+@reclassificacao_bp.post("/incluir/api/previa")
+def inc_previa():
+    return jsonify(r.banco().incluir_do_catalogo())
+
+
+@reclassificacao_bp.post("/incluir/api/aplicar")
+def inc_aplicar():
+    return jsonify(r.banco().incluir_do_catalogo(aplicar=True, por=_usuario()))
+
+
+# Concluídos que o ERP não guardou voltam como `falhou` (seção 10-B). Também
+# roda sozinha depois de cada leitura do catálogo (erp_sync).
+@reclassificacao_bp.post("/conferencia/api/previa")
+def conf_previa():
+    return jsonify(r.banco().conferir_com_catalogo())
+
+
+@reclassificacao_bp.post("/conferencia/api/aplicar")
+def conf_aplicar():
+    return jsonify(r.banco().conferir_com_catalogo(aplicar=True, por=_usuario()))
+
+
 @reclassificacao_bp.post("/curadoria/api/curar")
 def cur_curar():
     d = _corpo()

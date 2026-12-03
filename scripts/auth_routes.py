@@ -48,6 +48,8 @@ ENDPOINTS_AGENTE = {
     "reclassificacao.agente_comando", "reclassificacao.agente_parametros",
     "reclassificacao.liberar", "reclassificacao.devolver", "reclassificacao.erp_mapa",
     "reclassificacao.rev_previa", "reclassificacao.rev_aplicar",
+    "reclassificacao.inc_previa", "reclassificacao.inc_aplicar",
+    "reclassificacao.conf_previa", "reclassificacao.conf_aplicar",
     "vencidos.rodada_abrir", "vencidos.rodada_incluir",
     "vencidos.rodada_perda_abrir", "vencidos.rodada_perda_incluir",
     "vencidos.rodada_criar", "vencidos.rodada_perda_criar",

@@ -255,6 +255,93 @@ class TestVendas(_ComERPFalso):
         self.assertEqual(self.sync.VENDAS_LOJAS, (1, 3))     # a loja 2 nunca entra
 
 
+class TestReclassificacao(_ComERPFalso):
+    """Conferência dos concluídos e inclusão de quem ficou fora do lote."""
+
+    def _item(self, cod, estado, grav=("", "", ""), destino=("12", "60", "1473"),
+              situacao="alterado", ha_s=3600):
+        import time
+        from scripts import reclassificacao as R
+        b = R.banco()
+        with b.lock:
+            b.con.execute(
+                "INSERT OR REPLACE INTO itens (cod, produto, ativo, estado, situacao, dep_novo,"
+                " sec_novo, sub_novo, dep_grav, sec_grav, sub_grav, concluido_em, pronto,"
+                " confianca, ordem_conf) VALUES (?,?,1,?,?,?,?,?,?,?,?,?,1,'ALTA',0)",
+                (cod, f"PRODUTO {cod}", estado, situacao, *destino, *grav,
+                 time.time() - ha_s))
+            b.con.commit()
+
+    def tearDown(self):
+        # o lote é um só no processo de teste: item livre e pronto deixado aqui
+        # seria entregue pela reserva nos testes da fila
+        from scripts import reclassificacao as R
+        b = R.banco()
+        with b.lock:
+            b.con.execute("DELETE FROM itens WHERE cod LIKE '78900000005%'"
+                          " OR cod LIKE '78900000006%'")
+            b.con.commit()
+
+    def _estado(self, cod):
+        from scripts import reclassificacao as R
+        return R.banco().con.execute("SELECT estado, detalhe FROM itens WHERE cod=?",
+                                     (cod,)).fetchone()
+
+    def test_concluido_que_o_erp_nao_guardou_vai_para_falhou(self):
+        self._item("7890000000501", "concluido", ("12", "60", "1473"))   # ERP não guardou
+        self._item("7890000000502", "concluido", ("17", "57", "7"),
+                   destino=("17", "57", "7"))                             # ERP igual
+        self._item("7890000000503", "concluido", ("12", "60", "1473"))   # mudou depois, válido
+        self._item("7890000000504", "concluido", ("12", "60", "1473"), ha_s=0)  # depois da foto
+        self.erp.produtos = [
+            _produto("501", "7890000000501", "A", Decimal("1"), Decimal("1"),
+                     CodGrp1=8, CodGrp2=60, CodGrp3=1473),
+            _produto("502", "7890000000502", "B", Decimal("1"), Decimal("1"),
+                     CodGrp1=17, CodGrp2=57, CodGrp3=7),
+            _produto("503", "7890000000503", "C", Decimal("1"), Decimal("1"),
+                     CodGrp1=17, CodGrp2=57, CodGrp3=7),
+            _produto("504", "7890000000504", "D", Decimal("1"), Decimal("1"),
+                     CodGrp1=1, CodGrp2=1, CodGrp3=1),
+        ]
+        self.assertTrue(self.sync.sincronizar(["catalogo"])["ok"])   # a conferência vem junto
+        estado, detalhe = self._estado("7890000000501")
+        self.assertEqual(estado, "falhou")
+        self.assertIn("8/60/1473", detalhe)
+        self.assertEqual(self._estado("7890000000502")[0], "concluido")
+        self.assertEqual(self._estado("7890000000503")[0], "concluido")   # válido: não reabre
+        self.assertEqual(self._estado("7890000000504")[0], "concluido")   # a foto não o viu
+        s = self.sync.saude()["partes"]["conferencia"]
+        self.assertTrue(s["ok"], s)
+        from scripts import reclassificacao as R
+        self.assertEqual(R.banco().conferir_com_catalogo()["nao_guardou"], 0)  # idempotente
+
+    def test_inclui_quem_vendeu_ou_teve_entrada_e_ficou_fora(self):
+        from scripts import reclassificacao as R
+        self._item("7890000000610", "livre", destino=("12", "60", "1473"), situacao=None)
+        self.erp.produtos = [
+            _produto("601", "7890000000601", "ENTROU 2026", Decimal("1"), Decimal("1"),
+                     CodGrp1=3, CodGrp2=35, CodGrp3=1308,
+                     DataUltimaEntrada=datetime(2026, 5, 2)),
+            _produto("602", "7890000000602", "PARADO", Decimal("1"), Decimal("1"),
+                     CodGrp1=3, CodGrp2=35, CodGrp3=1308,
+                     DataUltimaEntrada=datetime(2025, 5, 2)),
+            _produto("603", "7890000000603", "JA NO LOTE PELA BARRA2", Decimal("1"),
+                     Decimal("1"), CodGrp1=3, CodGrp2=35, CodGrp3=1308,
+                     Barra2="7890000000610"),
+            _produto("604", "7890000000604", "ESTRUTURA OK", Decimal("1"), Decimal("1"),
+                     CodGrp1=17, CodGrp2=57, CodGrp3=7),
+        ]
+        self.assertTrue(self.sync.sincronizar(["catalogo"])["ok"])
+        p = R.banco().incluir_do_catalogo()
+        cods = {a["cod"] for a in p["amostra"]}
+        self.assertIn("7890000000601", cods)
+        self.assertNotIn("7890000000602", cods)       # sem venda nem entrada em 2026
+        self.assertNotIn("7890000000603", cods)       # já no lote por outro código
+        self.assertNotIn("7890000000604", cods)       # classificação válida
+        self.assertIn("entrada em 2026", next(a["base"] for a in p["amostra"]
+                                              if a["cod"] == "7890000000601"))
+
+
 class TestFornecedores(_ComERPFalso):
     def test_preenche_so_quem_nao_tem_e_casa_uma_vez(self):
         from scripts import fornecedores as f

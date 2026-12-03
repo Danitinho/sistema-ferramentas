@@ -1464,9 +1464,109 @@ class FilaBanco:
             "algum_departamento_concluido": bool(a["departamentos_concluidos"]),
         }
 
+    # ── conferência dos concluídos contra o ERP ──────────────────────────────
+    def conferir_com_catalogo(self, aplicar: bool = False, por: str = "",
+                              folga_s: int = 300) -> dict:
+        """Compara cada item `concluido` como `alterado` com a classificação
+        de HOJE no ERP (o catálogo, lido do banco do ERP a cada 30 min).
+
+        Por que existe (03/12/2026): 43 dos 8.756 concluídos constavam como
+        gravados e o ERP NÃO os guardou (Havaianas gravadas 12/60/1473 seguiam
+        em 8/60/1473; pães 17/57/7 seguiam em 17/12/7; alguns em 1/1/1, com a
+        data de "atualizado" do cadastro de 2024). O agente confere os campos
+        ANTES de salvar, mas não relê o produto depois — um Salvar que o ERP
+        ignorou ou desfez passava como feito. E `concluido` é terminal: nunca
+        mais alguém os veria.
+
+        Regra (aprovada pelo usuário): o item volta como `falhou` — a pilha à
+        parte, com o motivo no detalhe; uma pessoa o devolve à fila pelo
+        painel — SÓ quando o ERP está diferente do que foi gravado E fora da
+        estrutura nova. Diferente mas VÁLIDO (alguém reclassificou depois, à
+        mão) só é contado, nunca reaberto. Itens concluídos depois da foto do
+        catálogo (menos `folga_s`) ficam para a próxima: a foto não os viu.
+        """
+        from scripts import catalogo
+        from scripts.reclassificacao_estrutura import estrutura
+
+        est = estrutura()
+        if not est.carregada:
+            return {"ok": False, "erro": "estrutura merceológica não carregada"}
+        ult = catalogo.status().get("ultima") or {}
+        try:
+            foto = time.mktime(time.strptime(ult.get("quando", ""), "%Y-%m-%d %H:%M:%S"))
+        except ValueError:
+            return {"ok": False, "erro": "catálogo sem data de atualização"}
+        no_erp, repetidos = {}, set()
+        for p in catalogo.produtos_para_reclassificacao():
+            trio = (p["dep"] or "", p["sec"] or "", p["sub"] or "")
+            for b in p["barras"]:
+                k = _chave_cb(b)
+                if k in no_erp and no_erp[k] != trio:
+                    repetidos.add(k)        # dois cadastros com o mesmo código: não julga
+                no_erp[k] = trio
+        with self.lock:
+            linhas = self.con.execute(
+                "SELECT cod, produto, dep_grav, sec_grav, sub_grav, dep_novo, sec_novo,"
+                " sub_novo, operador, concluido_em FROM itens"
+                " WHERE estado=? AND situacao='alterado'", (CONCLUIDO,)).fetchall()
+        contagem = {"conferidos": 0, "iguais": 0, "nao_guardou": 0,
+                    "mudou_depois_valido": 0, "fora_do_catalogo": 0, "depois_da_foto": 0}
+        reabrir = []
+        for cod, produto, dg, sg, ug, dn, sn, un, operador, quando in linhas:
+            if (quando or 0) > foto - folga_s:
+                contagem["depois_da_foto"] += 1
+                continue
+            k = _chave_cb(cod)
+            if k not in no_erp or k in repetidos:
+                contagem["fora_do_catalogo"] += 1
+                continue
+            contagem["conferidos"] += 1
+            gravado = tuple(str(x or "") for x in ((dg or dn), (sg or sn), (ug or un)))
+            hoje = no_erp[k]
+            if hoje == gravado:
+                contagem["iguais"] += 1
+                continue
+            valido, _ = est.validar(*hoje)
+            if valido:
+                contagem["mudou_depois_valido"] += 1
+                continue
+            contagem["nao_guardou"] += 1
+            reabrir.append({"cod": cod, "produto": produto or "", "operador": operador or "",
+                            "gravado": "/".join(gravado), "no_erp": "/".join(hoje),
+                            "concluido_em": time.strftime("%d/%m/%Y %H:%M",
+                                                          time.localtime(quando or 0))})
+        resumo = {"ok": True, **contagem, "foto": ult.get("quando"),
+                  "amostra": reabrir[:200]}
+        if not aplicar or not reabrir:
+            return resumo
+        dia = time.strftime("%d/%m/%Y %H:%M")
+        with self.lock:
+            self.con.execute("BEGIN IMMEDIATE")
+            try:
+                n = 0
+                for r in reabrir:
+                    cur = self.con.execute(
+                        "UPDATE itens SET estado=?, situacao='erro', detalhe=?"
+                        " WHERE cod=? AND estado=?",
+                        (FALHOU, f"conferência com o ERP em {dia}: o ERP não guardou a "
+                                 f"gravação de {r['concluido_em']} — está {r['no_erp']}, "
+                                 f"gravado {r['gravado']}", r["cod"], CONCLUIDO))
+                    if cur.rowcount:
+                        n += 1
+                        self._evento("conferencia_erp", r["cod"], por or "conferência",
+                                     f"ERP não guardou: está {r['no_erp']}",
+                                     antes=tuple(r["gravado"].split("/")),
+                                     depois=tuple(r["no_erp"].split("/")))
+                self.con.commit()
+            except Exception:
+                self.con.rollback()
+                raise
+        resumo["reabertos"] = n
+        return resumo
+
     # ── inclusão a partir do catálogo ────────────────────────────────────────
     def incluir_do_catalogo(self, so_com_venda: bool = True, aplicar: bool = False,
-                            por: str = "") -> dict:
+                            por: str = "", com_entrada: bool = True) -> dict:
         """Põe no lote o produto cuja classificação de HOJE no ERP (catálogo)
         está fora da estrutura nova e que a planilha não trouxe.
 
@@ -1476,11 +1576,15 @@ class FilaBanco:
         `6/51/28`, subseção 28 é da seção 34). A curadoria só mostra o que está
         no lote, então ninguém os veria.
 
-        `so_com_venda` (padrão, pedido do usuário): só quem vendeu desde
-        `VENDA_DESDE` — os ativos, prioritários. Entram como os outros: ativos,
-        **sem nada confirmado** (`pronto=0`), sem destino e confiança REVISAR; o
-        destino sugerido vem do motor de revisão rodado SÓ para eles. Sem
-        `aplicar`, é a prévia. Repetir é seguro: quem já está no lote é pulado.
+        `so_com_venda` (padrão, pedido do usuário): só quem teve ATIVIDADE desde
+        `VENDA_DESDE` — vendeu, ou (`com_entrada`, desde 03/12/2026) teve
+        ENTRADA de mercadoria (`catalogo.ultima_entrada`, lida do ERP). Em
+        03/12/2026 eram 159 fora do lote: 42 com venda e 117 só com entrada.
+        O produto conta como "já no lote" por QUALQUER um dos seus códigos de
+        barras (Barra1–4). Entram como os outros: ativos, **sem nada
+        confirmado** (`pronto=0`), sem destino e confiança REVISAR; o destino
+        sugerido vem do motor de revisão rodado SÓ para eles. Sem `aplicar`, é
+        a prévia. Repetir é seguro: quem já está no lote é pulado.
         """
         from scripts import catalogo
         from scripts.reclassificacao_estrutura import estrutura
@@ -1489,31 +1593,40 @@ class FilaBanco:
         if not est.carregada:
             return {"ok": False, "erro": "estrutura merceológica não carregada"}
         vendidos, _ = codigos_com_venda()
-        if so_com_venda and vendidos is None:
+        if so_com_venda and vendidos is None and not com_entrada:
             return {"ok": False, "erro": "sem banco de vendas: não há como saber quem vendeu"}
+        vendidos = vendidos or set()
+        desde = f"{VENDA_DESDE}-01"
         with self.lock:
             no_lote = {_chave_cb(c) for (c,) in self.con.execute("SELECT cod FROM itens")}
         hoje = time.strftime("%d/%m/%Y")
         novos, vistos = [], set()
-        for cb, desc, dep, sec, sub in catalogo.produtos_com_grupo():
-            k = _chave_cb(cb)
-            if k in no_lote or k in vistos:
-                continue          # já no lote (inclusive variante só de zeros)
-            if so_com_venda and k not in vendidos:
+        for p in catalogo.produtos_para_reclassificacao():
+            cb, desc = p["codigo_barras"], p["descricao"]
+            dep, sec, sub = p["dep"], p["sec"], p["sub"]
+            chaves = {_chave_cb(b) for b in p["barras"]}
+            if chaves & no_lote or chaves & vistos:
+                continue          # já no lote (por qualquer código, inclusive só zeros)
+            vendeu = bool(chaves & vendidos)
+            entrou = com_entrada and (p["ultima_entrada"] or "") >= desde
+            if so_com_venda and not (vendeu or entrou):
                 continue
             ok, motivo = est.validar(dep or "", sec or "", sub or "")
             if ok:
                 continue
-            vistos.add(k)
+            vistos |= chaves
             trio = f"{dep or '?'}/{sec or '?'}/{sub or '?'}"
+            atividade = ("venda" if vendeu else "entrada") + f" em {VENDA_DESDE[:4]}"
             novos.append({"cod": cb, "produto": desc or "", "dep": dep or "",
-                          "sec": sec or "", "sub": sub or "",
-                          "base": f"incluído do catálogo em {hoje}: no ERP está em "
-                                  f"{trio}, fora da estrutura nova ({motivo})"})
+                          "sec": sec or "", "sub": sub or "", "vendeu": vendeu,
+                          "base": f"incluído do catálogo em {hoje} ({atividade}): no ERP "
+                                  f"está em {trio}, fora da estrutura nova ({motivo})"})
         resumo = {"ok": True, "encontrados": len(novos), "so_com_venda": so_com_venda,
+                  "com_venda": sum(1 for n in novos if n["vendeu"]),
+                  "so_entrada": sum(1 for n in novos if not n["vendeu"]),
                   "amostra": [{"cod": n["cod"], "produto": n["produto"],
                                "atual": f'{n["dep"]}/{n["sec"]}/{n["sub"]}',
-                               "base": n["base"]} for n in novos[:50]]}
+                               "base": n["base"]} for n in novos[:200]]}
         if not aplicar or not novos:
             return resumo
 
@@ -1531,7 +1644,7 @@ class FilaBanco:
                          "REVISAR", n["base"]))
                 self._evento("incluiu", "", por,
                              f"{len(novos)} produtos do catálogo com classificação fora"
-                             f" da estrutura nova{' e venda em 2026' if so_com_venda else ''}")
+                             f" da estrutura nova{' e venda/entrada em 2026' if so_com_venda else ''}")
                 self.con.commit()
             except Exception:
                 self.con.rollback()

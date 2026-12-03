@@ -744,6 +744,30 @@ def produtos_por_codigos(codigos):
     return saida
 
 
+def produtos_para_reclassificacao():
+    """[{codigo_barras, barras, descricao, dep, sec, sub, ultima_entrada}] de
+    todo o catálogo. `barras` = Barra1 + Barra2–4 (estas vêm em `extras` da
+    leitura do ERP): o lote da reclassificação pode ter o produto por
+    qualquer um deles. Para a inclusão de quem ficou fora do lote e para a
+    conferência dos concluídos contra o ERP (seção 10-B)."""
+    conn = _conn()
+    try:
+        saida = []
+        for r in conn.execute("SELECT codigo_barras, descricao, dep, sec, sub,"
+                              " ultima_entrada, extras FROM produtos"):
+            extras = json.loads(r["extras"]) if r["extras"] else {}
+            barras = [r["codigo_barras"]] + [
+                _SO_DIGITOS.sub("", str(extras.get(k) or ""))
+                for k in ("Barra2", "Barra3", "Barra4")]
+            saida.append({"codigo_barras": r["codigo_barras"],
+                          "barras": [b for b in dict.fromkeys(barras) if b],
+                          "descricao": r["descricao"], "dep": r["dep"], "sec": r["sec"],
+                          "sub": r["sub"], "ultima_entrada": r["ultima_entrada"]})
+        return saida
+    finally:
+        conn.close()
+
+
 def produtos_com_grupo():
     """[(codigo_barras, descricao, dep, sec, sub)] de todo o catálogo — a
     classificação de HOJE no ERP. A reclassificação usa para achar produto com

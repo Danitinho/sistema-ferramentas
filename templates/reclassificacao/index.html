@@ -454,7 +454,8 @@
   </div>
   <div class="ev" style="margin-top:10px">
     Produto <b>concluído</b> não volta: é o que impede que um cadastro já editado
-    seja reaberto por outra pessoa.
+    seja reaberto por outra pessoa. A única exceção é a conferência com o ERP:
+    o que o ERP comprovadamente não guardou vai para <b>falharam</b>.
   </div>
 
   {% if perm.agente %}
@@ -470,6 +471,27 @@
     produtos parecidos (descrição + <b>NCM</b> do catálogo) e o que as pessoas já
     confirmaram. Mostra antes o que mudaria. <b>Só troca a sugestão</b> — nenhum
     produto sai aprovado; o "vai" da curadoria passa a mostrar a nova.
+  </div>
+
+  <div class="linha-form" style="margin-top:18px;gap:8px;flex-wrap:wrap">
+    <div style="flex:0 0 auto">
+      <button class="btn btn-secondary btn-sm" type="button" onclick="erpPrevia('incluir')">
+        Incluir produtos que ficaram fora do lote
+      </button>
+    </div>
+    <div style="flex:0 0 auto">
+      <button class="btn btn-secondary btn-sm" type="button" onclick="erpPrevia('conferencia')">
+        Conferir concluídos com o ERP
+      </button>
+    </div>
+  </div>
+  <div class="ev" style="margin-top:8px">
+    <b>Incluir</b>: produtos que venderam ou tiveram entrada em 2026, com a
+    classificação de hoje no ERP fora da estrutura nova, e que não estão no lote.
+    Entram sem nada confirmado, para a curadoria. <b>Conferir</b>: compara cada
+    produto concluído com o ERP; o que o ERP não guardou (ainda fora da estrutura)
+    vai para <b>falharam</b>, com o motivo — devolva à fila para o agente gravar de
+    novo. A conferência também roda sozinha a cada leitura do catálogo.
   </div>
   {% endif %}
 </div>
@@ -489,6 +511,26 @@
               onclick="fecharModal('modal-revisao')">Fechar</button>
       <button class="btn btn-primary btn-sm" type="button" id="rev-aplicar"
               onclick="revisarAplicar()" disabled>Aplicar</button>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+{% if perm.agente %}
+<div class="modal-overlay" id="modal-erp" onmousedown="window._pressAlvo=event.target"
+     onclick="fecharSeFundo(event,'modal-erp')">
+  <div class="modal" style="max-width:820px">
+    <div class="modal-head">
+      <div class="modal-title" id="erp-titulo"></div>
+      <button class="modal-close" type="button" onclick="fecharModal('modal-erp')"
+              aria-label="Fechar">&times;</button>
+    </div>
+    <div class="modal-body" id="erp-corpo"></div>
+    <div class="modal-footer" style="display:flex;gap:8px;justify-content:flex-end">
+      <button class="btn btn-secondary btn-sm" type="button"
+              onclick="fecharModal('modal-erp')">Fechar</button>
+      <button class="btn btn-primary btn-sm" type="button" id="erp-aplicar"
+              onclick="erpAplicar()" disabled>Aplicar</button>
     </div>
   </div>
 </div>
@@ -583,6 +625,67 @@ async function revisarPrevia() {
       curadoria, o "vai" mostra a sugestão nova com a marca <b>sugestão revista</b>,
       e a pessoa aprova ou muda o destino como sempre.</div>`;
   if (d.mudam) { bt.disabled = false; bt.textContent = `Aplicar ${_revNum(d.mudam)} mudanças`; }
+}
+
+// ── Incluir quem ficou fora do lote / conferir concluídos com o ERP ─────────
+const ERP_ACOES = {
+  incluir: {
+    titulo: "Incluir produtos que ficaram fora do lote",
+    url: "/reclassificacao/incluir/api/",
+    numeros: d => [[d.encontrados, "fora do lote"], [d.com_venda, "venderam em 2026"],
+                   [d.so_entrada, "só tiveram entrada"]],
+    total: d => d.encontrados,
+    item: a => `<div class="p">${_revEsc(a.produto)} <span class="c">${_revEsc(a.cod)}</span></div>
+                <div class="por">${_revEsc(a.base)}</div>`,
+    vazio: "Nenhum produto com atividade em 2026 ficou fora do lote.",
+    nota: "Entram sem nada confirmado e sem destino aprovado: passam pela curadoria como os outros.",
+    feito: d => `${_revNum(d.incluidos)} produtos incluídos no lote (${_revNum(d.com_sugestao)} com destino sugerido). Nada foi aprovado — confira na curadoria.`,
+  },
+  conferencia: {
+    titulo: "Conferir concluídos com o ERP",
+    url: "/reclassificacao/conferencia/api/",
+    numeros: d => [[d.conferidos, "concluídos conferidos"], [d.iguais, "iguais no ERP"],
+                   [d.nao_guardou, "o ERP não guardou"], [d.mudou_depois_valido, "mudaram depois (válidos)"]],
+    total: d => d.nao_guardou,
+    item: a => `<div class="p">${_revEsc(a.produto)} <span class="c">${_revEsc(a.cod)}</span></div>
+                <div>gravado <span class="para">${_revEsc(a.gravado)}</span> em ${_revEsc(a.concluido_em)}
+                     por ${_revEsc(a.operador)} · no ERP hoje <span class="de" style="text-decoration:none;color:var(--danger)">${_revEsc(a.no_erp)}</span></div>`,
+    vazio: "Todos os concluídos estão no ERP como foram gravados.",
+    nota: "Os que o ERP não guardou vão para <b>falharam</b>, com o motivo. Depois, use “devolver à fila” para o agente gravar de novo. Os que mudaram depois para outra classificação válida não são tocados.",
+    feito: d => `${_revNum(d.reabertos)} produtos que o ERP não guardou foram para "falharam". Devolva-os à fila para gravar de novo.`,
+  },
+};
+let _erpAcao = null;
+
+async function erpPrevia(qual) {
+  const A = ERP_ACOES[qual]; _erpAcao = qual;
+  const corpo = document.getElementById("erp-corpo");
+  const bt = document.getElementById("erp-aplicar");
+  document.getElementById("erp-titulo").textContent = A.titulo;
+  bt.disabled = true; bt.textContent = "Aplicar";
+  corpo.innerHTML = '<div class="empty-state"><span class="spinner"></span> Comparando com o ERP…</div>';
+  abrirModal("modal-erp");
+  let d;
+  try { d = await postJSON(A.url + "previa", {}); }
+  catch (e) { corpo.innerHTML = `<div class="alertx">Falhou: ${_revEsc(e.message)}</div>`; return; }
+  if (d.erro) { corpo.innerHTML = `<div class="alertx">${_revEsc(d.erro)}</div>`; return; }
+  const n = A.total(d), lista = d.amostra || [];
+  corpo.innerHTML = `
+    <div class="rev-num">${A.numeros(d).map(([v, r]) => `<div><b>${_revNum(v)}</b>${r}</div>`).join("")}</div>
+    ${n ? `<div class="rev-lista">${lista.map(a => `<div class="rev-item">${A.item(a)}</div>`).join("")}</div>
+      ${n > lista.length ? `<div class="ev" style="margin-top:8px">Mostrando ${_revNum(lista.length)} de ${_revNum(n)}.</div>` : ""}`
+      : `<div class="empty-state">${A.vazio}</div>`}
+    <div class="ev" style="margin-top:10px">${A.nota}</div>`;
+  if (n) { bt.disabled = false; bt.textContent = `Aplicar a ${_revNum(n)} produtos`; }
+}
+
+async function erpAplicar() {
+  const A = ERP_ACOES[_erpAcao];
+  const bt = document.getElementById("erp-aplicar");
+  bt.disabled = true; bt.textContent = "Aplicando…";
+  const d = await postJSON(A.url + "aplicar", {});
+  if (d.erro) { alert(d.erro); bt.disabled = false; bt.textContent = "Aplicar"; return; }
+  location.href = "/reclassificacao/?aviso=" + encodeURIComponent(A.feito(d));
 }
 
 async function revisarAplicar() {

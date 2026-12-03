@@ -1295,7 +1295,10 @@ tentar trabalhar. Se precisar mudar, mude os dois lados na mesma sessão.
    ou trocar por Postgres com `SELECT ... FOR UPDATE SKIP LOCKED`).
 3. **`concluido` é terminal** e não tem botão de voltar no painel: reabrir um
    cadastro já editado é exatamente o que a fila existe para impedir. Só
-   `falhou` e `simulado` voltam à fila.
+   `falhou` e `simulado` voltam à fila. **Única exceção** (aprovada pelo
+   usuário, 03/12/2026): a conferência com o ERP (`conferir_com_catalogo`,
+   abaixo) manda para `falhou` o concluído que o ERP comprovadamente NÃO
+   guardou — nunca direto para a fila; uma pessoa devolve.
 4. **Só o dono da reserva fecha o item** (`concluir` recusa os demais).
 5. **`reservar` só entrega `pronto=1`, e nada nasce `pronto`.** É o que garante
    que a rodada nunca grave um destino que ninguém olhou. Tirar esse filtro — ou
@@ -1306,6 +1309,41 @@ tentar trabalhar. Se precisar mudar, mude os dois lados na mesma sessão.
    do SQLite depende de file locks pouco confiáveis sobre SMB e o modo WAL nem
    funciona em rede. Todo mundo fala HTTP com este processo, que é o único
    escritor.
+
+### Conferência dos concluídos com o ERP (03/12/2026)
+
+Achado ao cruzar o lote com o banco do ERP (seção 24): **43 dos 8.756
+concluídos como `alterado` não estavam gravados no ERP** — Havaianas gravadas
+`12/60/1473` seguiam em `8/60/1473` (só o departamento não pegou), pães
+`17/57/7` em `17/12/7` (só a seção), alguns em `1/1/1` com a data de
+"atualizado" do cadastro de 2024. Quase todos da máquina DESKTOP-KGCIB48,
+31/10 e 03–04/11. **Causa provável:** `DriverProdutos.gravar` confere os
+campos ANTES do Salvar e não relê o produto DEPOIS — um Salvar ignorado ou
+desfeito pelo ERP passava como feito. O log da máquina daqueles dias já tinha
+sido aparado (`APARA_LOG`).
+
+`FilaBanco.conferir_com_catalogo` compara cada concluído `alterado` com a
+classificação de HOJE no catálogo (lido do ERP a cada 30 min; o produto casa
+por qualquer código de barras, Barra1–4). Diferente do gravado **e fora da
+estrutura** → `falhou`, com o motivo no `detalhe` e evento
+`conferencia_erp`; diferente mas VÁLIDO (alguém reclassificou depois, à mão) só
+é contado. Só confere o que foi concluído antes da foto do catálogo (folga de
+5 min) — a foto não viu o resto. Roda sozinha depois de cada leitura do
+catálogo (`erp_sync.conferir_reclassificacao`, situação "conferencia" em
+`/sistema/erp`) e no botão "Conferir concluídos com o ERP" do painel (prévia +
+aplicar, `conf_previa`/`conf_aplicar`, em `ENDPOINTS_AGENTE`). Para regravar,
+"devolver à fila" os falhados, como sempre.
+
+### Produtos que ficaram fora do lote
+
+`incluir_do_catalogo` (botão "Incluir produtos que ficaram fora do lote",
+`inc_previa`/`inc_aplicar`, em `ENDPOINTS_AGENTE`) passou a contar, além da
+venda, a **entrada de mercadoria em 2026** (`catalogo.ultima_entrada`, do
+ERP), e a reconhecer o produto já no lote por **qualquer** código de barras
+(`catalogo.produtos_para_reclassificacao`). Em 03/12/2026: 160 fora do lote
+(43 com venda, 117 só com entrada; 82 deles no dep 3/35, que no ERP hoje se
+chama "DESCONTINUADO"). Entram como sempre: `pronto=0`, REVISAR, sugestão do
+motor de revisão.
 
 ### O que se perdeu junto com a janela (e por quê)
 
@@ -2433,7 +2471,7 @@ CA**:
 ## 22. Testes automatizados (`tests/`)
 
 `python -m unittest discover -s tests -t .` — stdlib, sem dependência nova,
-~20 s, 78 testes (03/12/2026).
+~20 s, 81 testes (03/12/2026).
 - **`tests/ambiente.py`** monta o app com TODOS os bancos numa pasta
   temporária (troca `BANCO`/`DADOS_DIR` de cada módulo, a `FilaBanco` e o
   `BancoAgente`, as pastas das placas, a do backup e a do certificado) ANTES de
@@ -2540,6 +2578,9 @@ locais continuam sendo a fonte de quem os consome — muda só quem os alimenta.
     ao PDF — os "?" do PDF eram linhas ilegíveis). Mês sem venda no BI não
     vira mês vazio. Depois de
     gravar, recalcula os ativos da reclassificação.
+  - **conferência da reclassificação**: depois de cada leitura boa do
+    catálogo, `conferir_reclassificacao` manda para `falhou` os concluídos
+    que o ERP não guardou (seção 10-B).
   - **nº do fornecedor** ← `Fornecedores.CodFor` pelo CNPJ (`CGC`): só
     preenche quem tem CNPJ e não tem número, só com UM cadastro no ERP com
     aquele CNPJ, e **nunca troca** um número já digitado. Em 03/12/2026 os 18

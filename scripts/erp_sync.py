@@ -324,7 +324,29 @@ def sincronizar_catalogo(usuario=None):
         return catalogo.substituir((registro_catalogo(l) for l in linhas),
                                    arquivo=catalogo.ORIGEM_ERP,
                                    usuario=usuario or "sincronização")
-    return _medir("catalogo", rodar)
+    res = _medir("catalogo", rodar)
+    if res.get("ok"):
+        conferir_reclassificacao()
+    return res
+
+
+def conferir_reclassificacao():
+    """Com a foto nova do ERP, confere os concluídos da reclassificação: o que
+    o ERP não guardou volta como `falhou` (seção 10-B). Protegido — a
+    reclassificação fora do ar não derruba a leitura do catálogo."""
+    def rodar():
+        from scripts import reclassificacao
+        r = reclassificacao.banco().conferir_com_catalogo(aplicar=True,
+                                                          por="conferência com o ERP")
+        if not r.get("ok"):
+            raise RuntimeError(r.get("erro") or "conferência falhou")
+        n = r.get("reabertos", 0)
+        r["msg"] = (f"{r['conferidos']} concluídos conferidos com o ERP; {r['iguais']} iguais"
+                    + (f"; {n} que o ERP não guardou foram para 'falharam'" if n else "")
+                    + (f"; {r['mudou_depois_valido']} mudaram depois para outra "
+                       "classificação válida" if r["mudou_depois_valido"] else "") + ".")
+        return r
+    return _medir("conferencia", rodar)
 
 
 def sincronizar_vendas(meses=None, todos=False, usuario=None, hoje=None):
@@ -405,6 +427,7 @@ def sincronizar_fornecedores(usuario=None):
 
 
 PARTES = ("catalogo", "vendas", "fornecedores")
+SITUACOES = PARTES + ("conferencia",)      # a conferência roda junto do catálogo
 
 
 def sincronizar(partes=PARTES, todos_meses=False, usuario=None):
@@ -458,7 +481,7 @@ def saude(agora=None):
     agora = agora or datetime.now()
     est = _ler_estado()
     partes = {}
-    for p in PARTES:
+    for p in SITUACOES:
         e = dict(est.get(p, {}))
         e["tentativa_fmt"] = _fmt(e.get("tentativa"))
         e["ultimo_ok_fmt"] = _fmt(e.get("ultimo_ok"))
