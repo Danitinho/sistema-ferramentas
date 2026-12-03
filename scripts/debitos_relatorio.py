@@ -619,7 +619,7 @@ _XL_MOEDA  = 'R$ #,##0.00'
 _XL_FONTE  = "Segoe UI"
 
 STATUS_LABEL = {"aberto": "Aberto", "parcial": "Parcial", "quitado": "Quitado"}
-TIPO_LABEL   = {"vencimento": "Vencimento", "rebaxa": "Rebaixa"}
+TIPO_LABEL   = {"vencimento": "Vencimento", "rebaxa": "Rebaixa", "acordo": "Acordo comercial"}
 
 
 # (título, extrator, largura, formato numérico)

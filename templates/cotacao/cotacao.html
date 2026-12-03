@@ -1,0 +1,843 @@
+{% extends "base.html" %}
+{% set c = est.cotacao %}
+{% block title %}Cotação nº {{ c.numero }}{% endblock %}
+{% block header_title %}Cotação nº {{ c.numero }} · {{ c.titulo }}{% endblock %}
+{% block breadcrumb %}<a href="/">Menu principal</a> · Cadastro · <a href="{{ url_for('cotacao.index') }}">Cotação de compra</a> · nº {{ c.numero }}{% endblock %}
+
+{% block header_actions %}
+<button class="btn btn-secondary btn-sm" id="btn-so-mapa" onclick="alternarSoMapa()" title="Esconde a montagem da lista para projetar na reunião">Só o mapa</button>
+<a class="btn btn-secondary btn-sm" href="{{ url_for('cotacao.excel', cid=cid) }}">Excel</a>
+<span id="acoes-status"></span>
+{% endblock %}
+
+{% block extra_head %}
+<style>
+  .ct-linha { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
+  .ct-linha > div { min-width: 0; }
+  .ct-linha input, .ct-linha select { margin: 0; }
+  .ct-msg { font-size: 13.5px; min-height: 18px; margin-top: 8px; }
+  .ct-msg.ok { color: var(--success); } .ct-msg.erro { color: var(--danger); }
+  .ct-grade2 { display: grid; grid-template-columns: 1fr; gap: 0 18px; }
+  @media (min-width: 900px) { .ct-grade2 { grid-template-columns: 1.3fr 1fr; } }
+  .ct-busca { position: relative; }
+  .ct-sug { position: absolute; z-index: 30; left: 0; right: 0; top: 100%; background: var(--surface);
+    border: 1px solid var(--line-2); border-radius: var(--radius-sm); box-shadow: var(--shadow-pop);
+    max-height: 320px; overflow-y: auto; display: none; }
+  .ct-sug.show { display: block; }
+  .ct-sug div { padding: 8px 12px; cursor: pointer; font-size: 14px; border-bottom: 1px solid var(--line); }
+  .ct-sug div:last-child { border-bottom: none; }
+  .ct-sug div:hover, .ct-sug div.ativo { background: var(--surface-2); }
+  .ct-sug small { color: var(--muted); display: block; }
+  .ct-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .ct-chip { display: inline-flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; border: 1px solid var(--line-2);
+    background: var(--surface); border-radius: var(--radius-sm); padding: 6px 10px; font-size: 13.5px; cursor: pointer; }
+  .ct-chip:hover { border-color: var(--accent); }
+  .ct-chip small { color: var(--muted); }
+
+  /* ── o mapa ── */
+  .mapa-wrap { overflow-x: auto; }
+  .mapa { border-collapse: separate; border-spacing: 0; font-size: 14px; min-width: 100%; }
+  .mapa th, .mapa td { border-bottom: 1px solid var(--line); padding: 8px 10px; vertical-align: top; background: var(--surface); }
+  .mapa thead th { font-size: 12.5px; color: var(--muted); font-weight: 500; text-align: left;
+    border-bottom: 2px solid var(--ink); white-space: nowrap; }
+  .mapa thead th.forn { color: var(--ink); font-size: 13px; }
+  .mapa thead th.forn small { display: block; color: var(--muted); font-weight: 400; }
+  .mapa .prod { position: sticky; left: 0; z-index: 2; min-width: 230px; max-width: 300px;
+    border-right: 1px solid var(--line); }
+  .mapa thead .prod { z-index: 3; }
+  .mapa .prod .nome { font-weight: 500; cursor: pointer; }
+  .mapa .prod .nome:hover { color: var(--accent); }
+  .mapa .ref { font-size: 12px; color: var(--muted); margin-top: 3px; line-height: 1.45; }
+  .mapa .ref b { color: var(--ink-2); font-weight: 500; }
+  .mapa td.of { min-width: 128px; cursor: pointer; text-align: right; border-left: 1px solid var(--line); }
+  .mapa td.of:hover { background: var(--surface-2); }
+  .mapa td.of.fechada { cursor: default; }
+  .mapa td.of .v { font-family: var(--mono); font-size: 15.5px; }
+  .mapa td.of .d { font-size: 11.5px; color: var(--muted); margin-top: 2px; line-height: 1.4; }
+  .mapa td.of .vazio { color: var(--line-2); font-size: 20px; line-height: 1; }
+  .mapa td.of.melhor .v { color: var(--success); font-weight: 600; }
+  .mapa td.of.melhor { box-shadow: inset 0 0 0 2px var(--success); }
+  .mapa td.of.venc { background: var(--success-bg); }
+  .mapa td.of .pior { color: var(--danger); }
+  .mapa td.of .ok { color: var(--success); }
+  .mapa .dec { min-width: 150px; font-size: 13px; cursor: pointer; border-left: 1px solid var(--line); }
+  .mapa .dec:hover { background: var(--surface-2); }
+  .mapa .dec .falta { color: var(--warning); }
+  .mapa .dec .mot { color: var(--muted); font-size: 12px; }
+  .mapa tr:last-child td { border-bottom: none; }
+  .so-mapa .montagem { display: none !important; }
+
+  /* ── item a item ── */
+  #vis-seg button { white-space: nowrap; }
+  .ia-nav { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 12px 16px;
+    border-bottom: 1px solid var(--line); }
+  .ia-nav select { width: auto; max-width: 320px; margin: 0; }
+  .ia-nav .ia-pos { font-size: 13.5px; color: var(--muted); }
+  .ia-nav .ia-jan { margin-left: auto; display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); flex-wrap: wrap; }
+  .ia-nav .ia-jan select { padding: 4px 8px; font-size: 13px; }
+  .ia-cab { padding: 16px 16px 6px; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: flex-start; }
+  .ia-nome { font-size: 20px; font-weight: 600; line-height: 1.25; }
+  .ia-sub { font-size: 13px; color: var(--muted); margin-top: 4px; }
+  .ia-grade { display: grid; grid-template-columns: 1fr; gap: 0; }
+  @media (min-width: 900px) { .ia-grade { grid-template-columns: 1.25fr 1fr; } }
+  .ia-bloco { padding: 12px 16px 16px; min-width: 0; }
+  .ia-tit { font-size: 13px; color: var(--muted); font-weight: 500; border-bottom: 2px solid var(--ink);
+    padding-bottom: 6px; margin-bottom: 8px; }
+  .ia-tb { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  .ia-tb th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 500; padding: 4px 6px;
+    border-bottom: 1px solid var(--line); white-space: nowrap; }
+  .ia-tb td { padding: 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .ia-tb .dir { text-align: right; white-space: nowrap; }
+  .ia-tb tr.apagada td { color: var(--muted); }
+  .ia-tb tr.melhor td { background: var(--success-bg); }
+  .ia-barra { height: 4px; background: var(--surface-3); border-radius: 2px; margin-top: 3px; min-width: 40px; }
+  .ia-barra i { display: block; height: 100%; background: var(--accent); border-radius: 2px; }
+  .ia-linha { font-size: 13px; color: var(--ink-2); margin-top: 8px; }
+  .ia-aviso { border: 1px solid var(--warning); background: var(--warning-bg); color: var(--ink);
+    border-radius: var(--radius-sm); padding: 10px 12px; font-size: 13.5px; margin-bottom: 8px; }
+  .ia-aviso b { color: var(--warning); }
+  .ia-lances .v { font-family: var(--mono); font-size: 15px; }
+  .ia-lances tr.melhor .v { color: var(--success); font-weight: 600; }
+  .ia-dec { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 10px; font-size: 14px; }
+  @media (max-width: 600px) {
+    .mapa .prod { min-width: 150px; max-width: 170px; }
+    .mapa td.of { min-width: 108px; }
+  }
+
+  /* ── fechamento ── */
+  .fx { border-top: 1px solid var(--line); padding: 14px 16px; }
+  .fx:first-of-type { border-top: none; }
+  .fx-top { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: baseline; }
+  .fx-nome { font-weight: 600; }
+  .fx-tb { width: 100%; border-collapse: collapse; font-size: 13.5px; margin: 8px 0; }
+  .fx-tb td, .fx-tb th { padding: 5px 8px; border-bottom: 1px solid var(--line); text-align: left; }
+  .fx-tb th { font-size: 12px; color: var(--muted); font-weight: 500; }
+  .fx-tb .dir { text-align: right; white-space: nowrap; }
+  .fx-acoes { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 6px; }
+  .fx-acoes input { width: 170px; margin: 0; }
+  .fx-sub { font-size: 12.5px; color: var(--muted); }
+
+  .of-hist { font-size: 12.5px; color: var(--muted); margin-top: 10px; }
+  .of-bon { display: grid; grid-template-columns: 1fr auto 1fr; gap: 6px; align-items: center; }
+  .of-bon span { color: var(--muted); }
+  .dc-op { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--line);
+    border-radius: var(--radius-sm); margin-bottom: 6px; cursor: pointer; font-size: 14px; }
+  .dc-op input { width: auto; margin: 3px 0 0; }
+  .dc-op.sel { border-color: var(--accent); background: var(--accent-soft); }
+  .dc-op small { color: var(--muted); display: block; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="resumo full" style="--n: 4" id="resumo"></div>
+
+<div class="ct-grade2 full montagem" id="montagem">
+  <div class="card" style="max-width:none">
+    <div class="card-title">Lista de produtos</div>
+    <div class="ct-linha">
+      <div class="ct-busca" style="flex:1 1 260px">
+        <label for="i-busca">Código de barras ou nome</label>
+        <input type="text" id="i-busca" autocomplete="off" placeholder="bipe, digite o código ou parte do nome">
+        <div class="ct-sug" id="i-sug"></div>
+      </div>
+      <div style="width:90px"><label for="i-qtd">Qtd</label>
+        <input type="text" id="i-qtd" inputmode="decimal" placeholder="opcional"></div>
+      <div style="width:110px"><label for="i-un">Unidade</label>
+        <select id="i-un">{% for k, rot in est.unidades.items() %}<option value="{{ k }}">{{ rot }}</option>{% endfor %}</select></div>
+      <div style="width:90px"><label for="i-emb" title="unidades por caixa/fardo">Emb. (un)</label>
+        <input type="text" id="i-emb" inputmode="numeric" placeholder="1"></div>
+      <button class="btn btn-primary btn-sm" onclick="incluirItem()">Incluir</button>
+    </div>
+    <div class="ct-msg" id="i-msg"></div>
+    <details style="margin-top:6px">
+      <summary style="cursor:pointer;font-size:13.5px;color:var(--muted)">Colar uma lista de códigos de barras</summary>
+      <textarea id="i-lista" rows="4" placeholder="um código por linha (ou separados por espaço, vírgula ou ;)" style="margin-top:8px"></textarea>
+      <button class="btn btn-secondary btn-sm" onclick="incluirLista()">Incluir todos</button>
+    </details>
+  </div>
+  <div class="card" style="max-width:none">
+    <div class="card-title">Fornecedores na disputa</div>
+    <div class="ct-linha">
+      <div style="flex:1 1 220px"><label for="p-forn">Fornecedor</label>
+        <input type="text" id="p-forn" placeholder="buscar ou cadastrar"></div>
+      <div style="flex:1 1 140px"><label for="p-vend">Vendedor</label>
+        <input type="text" id="p-vend" placeholder="opcional"></div>
+      <button class="btn btn-primary btn-sm" onclick="incluirParticipante()">Incluir</button>
+    </div>
+    <div class="ct-msg" id="p-msg"></div>
+    <div class="ct-chips" id="p-chips"></div>
+  </div>
+</div>
+
+<div class="card card-flush full">
+  <div class="card-head">
+    <div class="seg" id="vis-seg" style="margin:0">
+      <button data-v="item" onclick="verVisao('item')">Item a item</button>
+      <button data-v="mapa" onclick="verVisao('mapa')">Mapa</button>
+    </div>
+    <span class="hint" id="mapa-hint"></span>
+  </div>
+  <div id="vis-item"></div>
+  <div id="vis-mapa">
+    <div class="mapa-wrap"><table class="mapa" id="mapa"></table></div>
+    <div class="empty-state" id="mapa-vazio" style="display:none"></div>
+  </div>
+</div>
+
+<div class="card card-flush full" id="card-fech">
+  <div class="card-head"><span class="ttl">Fechamento por fornecedor</span>
+    <span class="hint" id="fech-hint"></span></div>
+  <div id="fech"></div>
+</div>
+
+<!-- Lance -->
+<div class="modal-overlay" id="modal-of" onclick="fecharSeFundo(event,'modal-of')">
+  <div class="modal" role="dialog" aria-modal="true">
+    <div class="modal-head"><div class="modal-title" id="of-tit">Lance</div>
+      <button class="modal-close" onclick="fecharModal('modal-of')">&times;</button></div>
+    <div class="modal-body">
+      <div id="of-ctx" style="font-size:13px;color:var(--muted);margin-bottom:12px"></div>
+      <label for="of-preco">Preço por <span id="of-un">un</span> <em>*</em></label>
+      <div class="ingrp"><span class="pre">R$</span><input type="text" id="of-preco" inputmode="decimal" autocomplete="off"></div>
+      <label>Bonificação na nota (compra + ganha)</label>
+      <div class="of-bon"><input type="text" id="of-bc" inputmode="numeric" placeholder="10"><span>+</span>
+        <input type="text" id="of-bg" inputmode="numeric" placeholder="1"></div>
+      <label for="of-bv">Bonificação à parte (R$ no total, a receber)</label>
+      <div class="ingrp"><span class="pre">R$</span><input type="text" id="of-bv" inputmode="decimal" placeholder="opcional"></div>
+      <label for="of-ben">Benefício (sem valor em R$)</label>
+      <input type="text" id="of-ben" placeholder="ex.: ponta de gôndola, troca de vencidos">
+      <label for="of-obs">Observação</label>
+      <input type="text" id="of-obs">
+      <div id="of-calc" style="font-size:13.5px;margin-top:10px"></div>
+      <div class="of-hist" id="of-hist"></div>
+      <div class="ct-msg erro" id="of-msg"></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-danger" id="of-retirar" onclick="retirarOferta()" style="margin-right:auto">Retirar lance</button>
+      <button class="btn btn-secondary" onclick="fecharModal('modal-of')">Cancelar</button>
+      <button class="btn btn-primary" onclick="salvarOferta()">Registrar (Enter)</button>
+    </div>
+  </div>
+</div>
+
+<!-- Decisão do item -->
+<div class="modal-overlay" id="modal-dc" onclick="fecharSeFundo(event,'modal-dc')">
+  <div class="modal" role="dialog" aria-modal="true">
+    <div class="modal-head"><div class="modal-title" id="dc-tit">Vencedor</div>
+      <button class="modal-close" onclick="fecharModal('modal-dc')">&times;</button></div>
+    <div class="modal-body">
+      <div id="dc-ops"></div>
+      <label for="dc-mot">Motivo <span id="dc-mot-ob"></span></label>
+      <input type="text" id="dc-mot" placeholder="ex.: prazo de 60 dias, entrega mais rápida">
+      <div class="ct-msg erro" id="dc-msg"></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="desfazerDecisao()" style="margin-right:auto">Desfazer decisão</button>
+      <button class="btn btn-secondary" onclick="fecharModal('modal-dc')">Cancelar</button>
+      <button class="btn btn-primary" onclick="salvarDecisao()">Confirmar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Item -->
+<div class="modal-overlay" id="modal-it" onclick="fecharSeFundo(event,'modal-it')">
+  <div class="modal" role="dialog" aria-modal="true">
+    <div class="modal-head"><div class="modal-title">Item da lista</div>
+      <button class="modal-close" onclick="fecharModal('modal-it')">&times;</button></div>
+    <div class="modal-body">
+      <label for="it-prod">Produto</label><input type="text" id="it-prod">
+      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px">
+        <div><label for="it-qtd">Qtd</label><input type="text" id="it-qtd" inputmode="decimal"></div>
+        <div><label for="it-un">Unidade</label>
+          <select id="it-un">{% for k, rot in est.unidades.items() %}<option value="{{ k }}">{{ rot }}</option>{% endfor %}</select></div>
+        <div><label for="it-emb">Emb. (un)</label><input type="text" id="it-emb" inputmode="numeric"></div>
+      </div>
+      <div class="fx-sub" style="margin-top:6px">Os lances são por unidade negociada (ex.: caixa com 12). As referências de preço são convertidas pela embalagem.</div>
+      <div class="ct-msg erro" id="it-msg"></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-danger" onclick="excluirItem()" style="margin-right:auto">Tirar da lista</button>
+      <button class="btn btn-secondary" onclick="fecharModal('modal-it')">Cancelar</button>
+      <button class="btn btn-primary" onclick="salvarItem()">Salvar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Fornecedor -->
+<div class="modal-overlay" id="modal-pt" onclick="fecharSeFundo(event,'modal-pt')">
+  <div class="modal" role="dialog" aria-modal="true">
+    <div class="modal-head"><div class="modal-title" id="pt-tit">Fornecedor</div>
+      <button class="modal-close" onclick="fecharModal('modal-pt')">&times;</button></div>
+    <div class="modal-body">
+      <label for="pt-vend">Vendedor</label><input type="text" id="pt-vend">
+      <label for="pt-prazo">Prazo de pagamento</label><input type="text" id="pt-prazo" placeholder="ex.: 28 dias, 30/60/90">
+      <label for="pt-verba">Verba no negócio todo (R$, a receber se ganhar algum item)</label>
+      <div class="ingrp"><span class="pre">R$</span><input type="text" id="pt-verba" inputmode="decimal" placeholder="opcional"></div>
+      <label for="pt-vdesc">Para que é a verba</label><input type="text" id="pt-vdesc" placeholder="ex.: tabloide de janeiro">
+      <label for="pt-obs">Observação</label><input type="text" id="pt-obs">
+      <div class="ct-msg erro" id="pt-msg"></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-danger" onclick="excluirParticipante()" style="margin-right:auto">Tirar da cotação</button>
+      <button class="btn btn-secondary" onclick="fecharModal('modal-pt')">Cancelar</button>
+      <button class="btn btn-primary" onclick="salvarParticipante()">Salvar</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+const $ = id => document.getElementById(id);
+const CID = {{ cid | tojson }};
+let EST = {{ est | tojson }};
+const esc = s => String(s ?? "").replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+const nbr = (v, c = 2) => v == null ? "" : Number(v).toLocaleString("pt-BR", { minimumFractionDigits: c, maximumFractionDigits: c });
+const qbr = v => v == null ? "" : Number(v).toLocaleString("pt-BR", { maximumFractionDigits: 3 });
+const aberta = () => EST.cotacao.status === "aberta";
+const fechada = () => EST.cotacao.status === "fechada";
+async function del(url) { return (await fetch(url, { method: "DELETE" })).json(); }
+function aviso(el, r) { const m = $(el); m.className = "ct-msg " + (r.ok ? "ok" : "erro"); m.textContent = r.msg || r.erro || ""; }
+
+async function recarregar() {
+  try {
+    const r = await (await fetch(`/cotacao/painel/${CID}/estado`)).json();
+    if (r.ok) { EST = r; render(); }
+  } catch (e) { /* fora do ar: fica a última */ }
+}
+
+// ── Render ───────────────────────────────────────────────────────────────────
+function render() { renderStatus(); renderResumo(); renderChips(); renderMapa(); renderItem(); renderFech(); aplicarVisao(); }
+
+// ── Visão: item a item (padrão) ou mapa ─────────────────────────────────────
+const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+let _visao = lsGet("cotacao.visao") || "item";
+// ?item=N abre direto no item N (link para um item da lista)
+const _itemUrl = parseInt(new URLSearchParams(location.search).get("item") || "", 10);
+let _pos = _itemUrl > 0 ? _itemUrl - 1 : (parseInt(lsGet("cotacao.pos." + CID) || "0", 10) || 0);
+function verVisao(v) { _visao = v; lsSet("cotacao.visao", v); aplicarVisao(); }
+function aplicarVisao() {
+  $("vis-item").style.display = _visao === "item" ? "" : "none";
+  $("vis-mapa").style.display = _visao === "mapa" ? "" : "none";
+  document.querySelectorAll("#vis-seg button").forEach(b => b.classList.toggle("ativo", b.dataset.v === _visao));
+}
+function irItem(i) {
+  const n = EST.itens.length; if (!n) return;
+  _pos = Math.max(0, Math.min(n - 1, i)); lsSet("cotacao.pos." + CID, _pos); renderItem();
+}
+document.addEventListener("keydown", e => {
+  if (_visao !== "item" || document.querySelector(".modal-overlay.show")) return;
+  if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "")) return;
+  if (e.key === "ArrowRight") { e.preventDefault(); irItem(_pos + 1); }
+  if (e.key === "ArrowLeft") { e.preventDefault(); irItem(_pos - 1); }
+});
+async function mudarJanela() {
+  const r = await postJSON(`/cotacao/painel/${CID}/janela`, {
+    meses_venda: $("ia-mv").value, meses_compra: $("ia-mc").value });
+  if (!r.ok) alert(r.msg); recarregar();
+}
+
+function tabelaCompras(lista, it) {
+  const u = esc(it.unidade_label);
+  let h = `<div class="mapa-wrap"><table class="ia-tb"><thead><tr><th>Data</th><th>Fornecedor</th><th>NF</th><th class="dir">Qtd</th>
+    <th class="dir">Custo/${u}</th></tr></thead><tbody>`;
+  lista.forEach(c => {
+    const bon = c.tipo === "bonificacao";
+    h += `<tr class="${c.fora_da_curva || bon ? 'apagada' : ''}"><td class="num">${esc(c.data)}</td>
+      <td>${esc(c.fornecedor || "—")}${bon ? ` <span class="tag">bonificação</span>` : ""}
+        ${c.fora_da_curva ? `<div class="fx-sub">embalagem diferente na nota, fora da conta</div>` : ""}</td>
+      <td class="num">${esc(c.nf || "")}</td>
+      <td class="dir num">${c.qtd_neg != null ? qbr(c.qtd_neg) + " " + u : ""}</td>
+      <td class="dir num">${bon ? "—" : c.custo_neg != null ? brl(c.custo_neg) : "—"}
+        ${!bon && c.custo_un != null && it.embalagem !== 1 ? `<div class="fx-sub">${brl(c.custo_un)}/un</div>` : ""}</td></tr>`;
+  });
+  return h + `</tbody></table></div>`;
+}
+
+function blocoCompras(it) {
+  const H = it.hist, J = EST.janela, u = esc(it.unidade_label);
+  const jan = `${J.meses_compra} ${J.meses_compra === 1 ? "mês" : "meses"}`;
+  let h = `<div class="ia-tit">De quem compramos e por quanto</div>`;
+  if (!H) return h + `<div class="fx-sub">Produto fora do catálogo: sem histórico de compra e venda.</div>`;
+  if (H.sem_compra)
+    h += `<div class="ia-aviso"><b>Sem compra nos últimos ${jan}.</b><br>`
+      + (H.ultima_entrada ? `Última entrada no ERP: <span class="num">${esc(H.ultima_entrada)}</span>.`
+                          : `O ERP não registra entrada deste produto.`) + `</div>`;
+  // 1) um por fornecedor (todo o histórico do ERP)
+  if (H.por_fornecedor.length) {
+    h += `<div class="mapa-wrap"><table class="ia-tb"><thead><tr><th>Fornecedor</th><th>Última compra</th>
+      <th class="dir">Último valor/${u}</th><th class="dir">Menor valor/${u}</th><th class="dir">Compras</th></tr></thead><tbody>`;
+    H.por_fornecedor.forEach(f => {
+      h += `<tr><td>${esc(f.fornecedor)}${f.na_disputa ? ` <span class="tag" style="white-space:nowrap">na disputa</span>` : ""}
+          ${f.bonificado_neg ? `<div class="fx-sub">bonificou ${qbr(f.bonificado_neg)} ${u}</div>` : ""}</td>
+        <td class="num">${esc(f.ultima_data)}${f.so_antigo ? `<div class="fx-sub">há mais de um ano</div>` : ""}</td>
+        <td class="dir num">${f.ultimo_neg != null ? brl(f.ultimo_neg) : "—"}</td>
+        <td class="dir num">${f.menor_neg != null ? brl(f.menor_neg) : "—"}</td>
+        <td class="dir num">${f.compras}</td></tr>`;
+    });
+    h += `</tbody></table></div><div class="fx-sub" style="margin-top:4px">menor valor e nº de compras dos últimos 13 meses;
+      de quem só vendeu antes disso, das últimas compras registradas</div>`;
+  } else {
+    h += `<div class="ia-linha">Nenhuma compra deste produto nas notas de entrada do ERP.</div>`;
+  }
+  // 2) as últimas compras, nota a nota
+  if (H.compras.length) {
+    h += `<div class="ia-tit" style="margin-top:14px">Últimas compras · ${jan} (desde ${esc(H.desde_fmt)})</div>` + tabelaCompras(H.compras, it);
+    if (H.mais_compras) h += `<div class="fx-sub" style="margin-top:4px">+ ${H.mais_compras} lançamento(s) mais antigo(s) na janela</div>`;
+  } else if (H.ultimas_compras.length) {
+    h += `<div class="ia-tit" style="margin-top:14px">Últimas compras registradas</div>` + tabelaCompras(H.ultimas_compras, it);
+  }
+  const linhas = [];
+  if (!H.sem_compra && H.ultima_entrada) linhas.push(`Última entrada no ERP: <span class="num">${esc(H.ultima_entrada)}</span>`);
+  if (it.ref.custo_cat != null) linhas.push(`Custo no cadastro: <span class="num">${brl(it.ref.custo_cat)}</span>/${u}`);
+  return h + linhas.map(l => `<div class="ia-linha">${l}</div>`).join("");
+}
+
+function blocoVendas(it) {
+  const H = it.hist, J = EST.janela;
+  let h = `<div class="ia-tit">Vendas nos últimos ${J.meses_venda} meses</div>`;
+  if (!H) return h + `<div class="fx-sub">—</div>`;
+  const mx = Math.max(...H.vendas.map(m => m.qtd), 0) || 1;
+  if (H.sem_venda_janela) h += `<div class="ia-aviso"><b>Sem venda nos últimos ${J.meses_venda} meses.</b></div>`;
+  else h += `<table class="ia-tb"><thead><tr><th>Mês</th><th class="dir">Qtd (un)</th><th class="dir">Valor</th></tr></thead><tbody>`;
+  if (!H.sem_venda_janela) H.vendas.slice().reverse().forEach(m => {
+    h += `<tr><td>${esc(m.rotulo)}${m.parcial ? ` <span class="fx-sub">até hoje</span>` : ""}</td>`
+      + (m.gravado
+        ? `<td class="dir num">${qbr(m.qtd)}<div class="ia-barra"><i style="width:${Math.round(m.qtd / mx * 100)}%"></i></div></td>
+           <td class="dir num">${brl(m.valor)}</td>`
+        : `<td class="dir fx-sub" colspan="2">sem dado de venda deste mês</td>`) + `</tr>`;
+  });
+  if (!H.sem_venda_janela) h += `</tbody></table>`;
+  if (H.venda_media_un != null && !H.sem_venda_janela)
+    h += `<div class="ia-linha">Média dos meses fechados: <b class="num">${qbr(H.venda_media_un)}</b> un/mês`
+      + (it.embalagem !== 1 ? ` (≈ <span class="num">${qbr(H.venda_media_neg)}</span> ${esc(it.unidade_label)})` : "") + `</div>`;
+  if ((H.sem_compra || H.sem_venda_janela) && H.ultimas_vendas.length) {
+    h += `<div class="ia-tit" style="margin-top:14px">Últimas vendas registradas</div><table class="ia-tb"><tbody>`
+      + H.ultimas_vendas.map(m => `<tr><td>${esc(m.rotulo)}</td><td class="dir num">${qbr(m.qtd)} un</td><td class="dir num">${brl(m.valor)}</td></tr>`).join("")
+      + `</tbody></table>`;
+  } else if ((H.sem_compra || H.sem_venda_janela) && !H.ultimas_vendas.length) {
+    h += `<div class="ia-linha">Nenhuma venda registrada deste produto no banco de vendas.</div>`;
+  }
+  return h;
+}
+
+function blocoLances(it) {
+  const parts = EST.participantes, u = esc(it.unidade_label);
+  let h = `<div class="ia-tit">Lances${it.quantidade ? ` · quantidade de referência ${qbr(it.quantidade)} ${u}` : ""}</div>`;
+  if (!parts.length) return h + `<div class="fx-sub">Inclua os fornecedores que vão disputar.</div>`;
+  h += `<div class="mapa-wrap"><table class="ia-tb ia-lances"><thead><tr><th>Fornecedor</th><th class="dir">Custo efetivo/${u}</th>
+    <th>Condição</th><th class="dir">vs último pago</th><th>Já vendeu à loja</th><th></th></tr></thead><tbody>`;
+  parts.forEach(p => {
+    const o = it.ofertas[p.id], up = it.ultimos_part[p.id];
+    let dif = "";
+    if (o && it.ref.ultimo) { const pc = (o.efetivo - it.ref.ultimo) / it.ref.ultimo * 100;
+      dif = `<span style="color:var(${pc > 0.05 ? '--danger' : '--success'})">${pc > 0 ? "+" : ""}${nbr(pc, 1)}%</span>`; }
+    h += `<tr class="${o && it.melhor_pid === p.id ? 'melhor' : ''}">
+      <td><b>${esc(p.nome)}</b>${p.vendedor ? `<div class="fx-sub">${esc(p.vendedor)}</div>` : ""}</td>
+      <td class="dir">${o ? `<span class="v">${brl(o.efetivo)}</span>${o.lances > 1 ? `<div class="fx-sub">${o.lances} lances</div>` : ""}` : `<span class="fx-sub">sem lance</span>`}</td>
+      <td>${o ? [o.bonif_txt ? `${brl(o.preco)} · ${esc(o.bonif_txt)}` : "", esc(o.beneficio || ""), p.prazo_pagamento ? "prazo " + esc(p.prazo_pagamento) : ""].filter(Boolean).join("<br>") : (p.prazo_pagamento ? "prazo " + esc(p.prazo_pagamento) : "")}</td>
+      <td class="dir num">${dif}</td>
+      <td>${up ? `<span class="num">${brl(up.custo)}</span> em ${esc(up.data)}` : `<span class="fx-sub">—</span>`}</td>
+      <td class="dir">${aberta() ? `<button class="btn btn-secondary btn-sm" onclick="abrirOferta('${it.id}','${p.id}')">${o ? "Alterar" : "Lançar"}</button>` : ""}</td></tr>`;
+  });
+  h += `</tbody></table></div>`;
+  let dec;
+  if (it.sem_compra) dec = `Decisão: <b>não comprar</b>`;
+  else if (it.vencedor_pid) dec = `Vencedor: <b>${esc(parts.find(x => x.id === it.vencedor_pid)?.nome || "")}</b>`;
+  else dec = `<span style="color:var(--warning)">Sem vencedor escolhido</span>`;
+  if (it.motivo) dec += ` <span class="fx-sub">· ${esc(it.motivo)}</span>`;
+  if (aberta() && Object.keys(it.ofertas).length) dec += ` <button class="btn btn-primary btn-sm" onclick="abrirDecisao('${it.id}')">Escolher vencedor</button>`;
+  return h + `<div class="ia-dec">${dec}</div>`;
+}
+
+function renderItem() {
+  const itens = EST.itens, J = EST.janela;
+  if (!itens.length) { $("vis-item").innerHTML = `<div class="empty-state">Inclua os produtos da lista.</div>`; return; }
+  _pos = Math.max(0, Math.min(itens.length - 1, _pos));
+  const it = itens[_pos], u = esc(it.unidade_label);
+  const opV = J.opcoes_venda.includes(J.meses_venda) ? J.opcoes_venda : [...J.opcoes_venda, J.meses_venda].sort((a, b) => a - b);
+  const opC = J.opcoes_compra.includes(J.meses_compra) ? J.opcoes_compra : [...J.opcoes_compra, J.meses_compra].sort((a, b) => a - b);
+  const sel = (id, ops, v) => `<select id="${id}" onchange="mudarJanela()">${ops.map(n => `<option value="${n}" ${n === v ? "selected" : ""}>${n} ${n === 1 ? "mês" : "meses"}</option>`).join("")}</select>`;
+  const situ = it.sem_compra ? `<span class="pill p-aberto">não comprar</span>`
+    : it.vencedor_pid ? `<span class="pill p-quitado">decidido</span>`
+    : Object.keys(it.ofertas).length ? `<span class="pill p-parcial">escolher</span>` : `<span class="pill p-parcial">sem lance</span>`;
+  $("vis-item").innerHTML = `
+    <div class="ia-nav">
+      <button class="btn btn-secondary btn-sm" onclick="irItem(${_pos - 1})" ${_pos === 0 ? "disabled" : ""} title="Seta para a esquerda">‹ Anterior</button>
+      <select onchange="irItem(+this.value)" aria-label="Ir para o item">${itens.map((x, i) =>
+        `<option value="${i}" ${i === _pos ? "selected" : ""}>${i + 1}. ${esc(x.produto)}${x.decidido ? " ✓" : ""}</option>`).join("")}</select>
+      <button class="btn btn-secondary btn-sm" onclick="irItem(${_pos + 1})" ${_pos === itens.length - 1 ? "disabled" : ""} title="Seta para a direita">Próximo ›</button>
+      <span class="ia-pos">item ${_pos + 1} de ${itens.length}</span>
+      <span class="ia-jan">Vendas ${sel("ia-mv", opV, J.meses_venda)} Compras ${sel("ia-mc", opC, J.meses_compra)}</span>
+    </div>
+    <div class="ia-cab"><div>
+        <div class="ia-nome">${esc(it.produto)}</div>
+        <div class="ia-sub">${it.codigo_barras ? `<span class="num">${esc(it.codigo_barras)}</span>` : "sem código de barras"}
+          ${it.codigo_interno ? ` · cód. ERP <span class="num">${esc(it.codigo_interno)}</span>` : ""}
+          · negociado por ${u}${it.embalagem !== 1 ? ` com ${qbr(it.embalagem)} un` : ""}
+          ${it.ref.venda_un != null ? ` · venda <span class="num">${brl(it.ref.venda_un)}</span>/un` : ""}</div></div>
+      <div>${situ}</div></div>
+    <div class="ia-grade"><div class="ia-bloco">${blocoCompras(it)}</div><div class="ia-bloco">${blocoVendas(it)}</div></div>
+    <div class="ia-bloco">${blocoLances(it)}</div>`;
+}
+
+function renderStatus() {
+  const s = EST.cotacao.status;
+  let h = `<span class="pill ${s === 'aberta' ? 'p-parcial' : s === 'fechada' ? 'p-quitado' : 'p-aberto'}">${esc(EST.cotacao.status_label)}</span> `;
+  if (s === "aberta") h += `<button class="btn btn-primary btn-sm" onclick="mudarStatus('fechar')">Fechar cotação</button>
+     <button class="btn btn-secondary btn-sm" onclick="mudarStatus('cancelar')">Cancelar</button>`;
+  else h += `<button class="btn btn-secondary btn-sm" onclick="mudarStatus('reabrir')">Reabrir</button>`;
+  $("acoes-status").innerHTML = h;
+  $("montagem").style.display = s === "aberta" ? "" : "none";
+  $("btn-so-mapa").style.display = s === "aberta" ? "" : "none";
+}
+
+function renderResumo() {
+  const t = EST.totais;
+  $("resumo").innerHTML = `
+    <div class="resumo-item"><div class="resumo-rot">Itens decididos</div>
+      <div class="resumo-v ${t.decididos === t.itens && t.itens ? 'v-success' : ''}">${t.decididos} de ${t.itens}</div>
+      <div class="resumo-sub">${t.com_lance} com lance</div></div>
+    <div class="resumo-item"><div class="resumo-rot">Fornecedores</div>
+      <div class="resumo-v">${EST.participantes.length}</div>
+      <div class="resumo-sub">${EST.cotacao.data_fmt ? "reunião " + esc(EST.cotacao.data_fmt) : "sem data de reunião"}</div></div>
+    <div class="resumo-item"><div class="resumo-rot">Total dos pedidos</div>
+      <div class="resumo-v ${t.pedido ? '' : 'v-zero'}">${brl(t.pedido)}</div>
+      <div class="resumo-sub">só itens com vencedor e quantidade</div></div>
+    <div class="resumo-item"><div class="resumo-rot">A receber (bonificação + verba)</div>
+      <div class="resumo-v ${t.a_receber ? 'v-success' : 'v-zero'}">${brl(t.a_receber)}</div>
+      <div class="resumo-sub">vai para Débitos no fechamento</div></div>`;
+}
+
+function renderChips() {
+  $("p-chips").innerHTML = EST.participantes.map(p =>
+    `<span class="ct-chip" onclick="abrirParticipante('${p.id}')" title="Condições, verba, tirar da cotação">${esc(p.nome)}
+      ${p.vendedor ? `<small>${esc(p.vendedor)}</small>` : ""}${p.prazo_pagamento ? `<small>· ${esc(p.prazo_pagamento)}</small>` : ""}
+      ${p.verba ? `<small>· verba ${brl(p.verba)}</small>` : ""}</span>`).join("")
+    || `<span class="fx-sub">Nenhum fornecedor ainda.</span>`;
+}
+
+function refTxt(it) {
+  const r = it.ref, u = esc(it.unidade_label), p = [];
+  if (r.ultimo != null) p.push(`último <b class="num">${brl(r.ultimo)}</b> ${esc(r.ultimo_forn || "")} ${esc(r.ultimo_data || "")}`);
+  if (r.menor != null && r.menor < r.ultimo - 0.004) p.push(`menor <b class="num">${brl(r.menor)}</b> ${esc(r.menor_forn || "")} ${esc(r.menor_data || "")}`);
+  if (r.ultimo == null && r.custo_cat != null) p.push(`custo no cadastro <b class="num">${brl(r.custo_cat)}</b>`);
+  if (r.venda_mes != null) p.push(`vende <b class="num">${qbr(r.venda_mes)}</b> ${u}/mês`);
+  return p.join("<br>");
+}
+
+function renderMapa() {
+  const parts = EST.participantes, itens = EST.itens;
+  const vazio = !itens.length || !parts.length;
+  $("mapa-vazio").style.display = vazio ? "" : "none";
+  $("mapa-vazio").textContent = !itens.length ? "Inclua os produtos da lista." : "Inclua os fornecedores que vão disputar.";
+  $("mapa-hint").textContent = (EST.compras_atualizado ? `preços pagos: notas do ERP até ${EST.compras_atualizado}` : "sem histórico de compras do ERP ainda")
+    + " · verde = menor custo efetivo";
+  if (vazio && !itens.length) { $("mapa").innerHTML = ""; return; }
+  let h = `<thead><tr><th class="prod">Produto</th>`;
+  parts.forEach(p => h += `<th class="forn">${esc(p.nome)}<small>${esc(p.vendedor || "")}${p.prazo_pagamento ? " · " + esc(p.prazo_pagamento) : ""}</small></th>`);
+  h += `<th>Decisão</th></tr></thead><tbody>`;
+  itens.forEach(it => {
+    const q = it.quantidade ? `${qbr(it.quantidade)} ${esc(it.unidade_label)}` : "";
+    const emb = it.embalagem && it.embalagem !== 1 ? ` c/ ${qbr(it.embalagem)}` : "";
+    h += `<tr><td class="prod"><div class="nome" onclick="abrirItem('${it.id}')" title="Quantidade, unidade, tirar da lista">${esc(it.produto)}</div>
+      <div class="ref">${it.codigo_barras ? `<span class="num">${esc(it.codigo_barras)}</span> · ` : ""}${q ? `<b>${q}</b>` : "sem qtd"}${emb}<br>${refTxt(it)}</div></td>`;
+    parts.forEach(p => {
+      const o = it.ofertas[p.id], up = it.ultimos_part[p.id];
+      let cls = "of" + (aberta() ? "" : " fechada");
+      if (o && it.melhor_pid === p.id) cls += " melhor";
+      if (o && it.vencedor_pid === p.id) cls += " venc";
+      let cel;
+      if (o) {
+        const ref = it.ref.ultimo;
+        let dif = "";
+        if (ref) { const pc = (o.efetivo - ref) / ref * 100;
+          dif = `<span class="${pc > 0.05 ? 'pior' : 'ok'}">${pc > 0 ? "+" : ""}${nbr(pc, 1)}% vs último</span>`; }
+        cel = `<div class="v">${brl(o.efetivo)}</div><div class="d">`
+          + (o.bonif_txt ? `${brl(o.preco)} · ${esc(o.bonif_txt)}<br>` : "")
+          + (o.beneficio ? `${esc(o.beneficio)}<br>` : "")
+          + dif + (o.lances > 1 ? ` · ${o.lances} lances` : "")
+          + (it.vencedor_pid === p.id ? `<br><b>vencedor</b>` : "") + `</div>`;
+      } else {
+        cel = `<div class="vazio">·</div>` + (up ? `<div class="d">vendeu a ${brl(up.custo)} em ${esc(up.data)}</div>` : "");
+      }
+      h += `<td class="${cls}" ${aberta() ? `onclick="abrirOferta('${it.id}','${p.id}')"` : ""}>${cel}</td>`;
+    });
+    let dec;
+    if (it.sem_compra) dec = `não comprar${it.motivo ? `<div class="mot">${esc(it.motivo)}</div>` : ""}`;
+    else if (it.vencedor_pid) {
+      const p = parts.find(x => x.id === it.vencedor_pid);
+      dec = `<b>${esc(p ? p.nome : "")}</b>${it.motivo ? `<div class="mot">${esc(it.motivo)}</div>` : ""}`;
+    } else dec = Object.keys(it.ofertas).length ? `<span class="falta">escolher</span>` : `<span class="fx-sub">sem lance</span>`;
+    h += `<td class="dec" ${aberta() ? `onclick="abrirDecisao('${it.id}')"` : ""}>${dec}</td></tr>`;
+  });
+  h += `</tbody>`;
+  if (aberta() && itens.some(i => !i.decidido && Object.keys(i.ofertas).length))
+    h += `<tfoot><tr><td class="prod" colspan="${parts.length + 2}" style="position:static">
+      <button class="btn btn-secondary btn-sm" onclick="escolherMelhores()">Escolher o menor custo nos itens sem decisão</button></td></tr></tfoot>`;
+  $("mapa").innerHTML = h;
+}
+
+function renderFech() {
+  const R = EST.resumo;
+  $("fech-hint").textContent = fechada() ? "mande o resumo, marque o pedido e gere o débito do que ficou a receber"
+                                         : "prévia: as ações abrem quando a cotação for fechada";
+  if (!R.length) { $("fech").innerHTML = `<div class="empty-state">Nenhum vencedor escolhido ainda.</div>`; return; }
+  $("fech").innerHTML = R.map(r => {
+    const linhas = r.itens.map(g => `<tr><td>${esc(g.produto)}${g.motivo ? `<div class="fx-sub">${esc(g.motivo)}</div>` : ""}</td>
+      <td class="dir num">${g.quantidade ? qbr(g.quantidade) + " " + esc(g.unidade) : "—"}</td>
+      <td class="dir num">${brl(g.preco)}</td><td>${esc(g.bonif_txt || "")}${g.beneficio ? (g.bonif_txt ? " · " : "") + esc(g.beneficio) : ""}</td>
+      <td class="dir num">${g.total != null ? brl(g.total) : "—"}</td></tr>`).join("");
+    let acoes = "";
+    if (fechada()) {
+      acoes += r.pedido_ref
+        ? `<span class="pill p-quitado" title="${esc(r.pedido_fmt)}">pedido ${esc(r.pedido_ref)}</span>
+           <button class="btn btn-secondary btn-sm" onclick="pedido('${r.participante_id}', true)">Desmarcar</button>`
+        : `<input type="text" id="ped-${r.participante_id}" placeholder="nº do pedido no ERP">
+           <button class="btn btn-secondary btn-sm" onclick="pedido('${r.participante_id}')">Marcar lançado</button>`;
+      if (r.a_receber > 0) acoes += r.debito_id
+        ? ` <a class="btn btn-secondary btn-sm" href="/debitos/">Ver em Débitos</a>`
+        : ` <button class="btn btn-primary btn-sm" onclick="gerarDebito('${r.participante_id}')">Mandar ${brl(r.a_receber)} para Débitos</button>`;
+    }
+    acoes += ` <button class="btn btn-secondary btn-sm" onclick="copiar('${r.participante_id}', this)">Copiar resumo (WhatsApp)</button>`;
+    return `<div class="fx"><div class="fx-top"><div><span class="fx-nome">${esc(r.nome)}</span>
+        ${r.vendedor ? `<span class="tag">${esc(r.vendedor)}</span>` : ""}
+        <div class="fx-sub">${r.itens.length} item(ns)${r.prazo_pagamento ? " · prazo " + esc(r.prazo_pagamento) : ""}${r.sem_qtd ? ` · ${r.sem_qtd} sem quantidade (fora do total)` : ""}</div></div>
+      <div style="text-align:right"><div class="num" style="font-size:17px">${brl(r.total)}</div>
+        ${r.a_receber ? `<div class="fx-sub">a receber <b class="num" style="color:var(--success)">${brl(r.a_receber)}</b>${r.verba ? ` (verba ${brl(r.verba)}${r.verba_desc ? ": " + esc(r.verba_desc) : ""})` : ""}</div>` : ""}</div></div>
+      ${r.itens.length ? `<div class="mapa-wrap"><table class="fx-tb"><thead><tr><th>Produto</th><th class="dir">Qtd</th><th class="dir">Preço</th><th>Bonificação / benefício</th><th class="dir">Total</th></tr></thead><tbody>${linhas}</tbody></table></div>` : ""}
+      <div class="fx-acoes">${acoes}<span class="ct-msg" id="fx-msg-${r.participante_id}"></span></div></div>`;
+  }).join("");
+}
+
+// ── Lista ────────────────────────────────────────────────────────────────────
+let _tBusca = null, _sug = [], _sugSel = -1;
+$("i-busca").addEventListener("input", () => { clearTimeout(_tBusca); _tBusca = setTimeout(buscarNome, 300); });
+$("i-busca").addEventListener("keydown", e => {
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault(); if (!_sug.length) return;
+    _sugSel = (_sugSel + (e.key === "ArrowDown" ? 1 : -1) + _sug.length) % _sug.length; marcarSug();
+  } else if (e.key === "Enter") {
+    e.preventDefault();
+    if (_sugSel >= 0 && _sug[_sugSel]) escolherSug(_sugSel); else incluirItem();
+  }
+});
+$("i-busca").addEventListener("blur", () => setTimeout(() => $("i-sug").classList.remove("show"), 150));
+async function buscarNome() {
+  const q = $("i-busca").value.trim();
+  _sug = []; _sugSel = -1;
+  if (/^\d+$/.test(q) || q.length < 3) { $("i-sug").classList.remove("show"); return; }
+  const r = await (await fetch("/cotacao/painel/produtos?q=" + encodeURIComponent(q))).json();
+  _sug = r.produtos || [];
+  $("i-sug").innerHTML = _sug.map((p, i) => `<div onmousedown="escolherSug(${i})">${esc(p.descricao)}
+    <small><span class="num">${esc(p.codigo_barras)}</span>${p.custo != null ? " · custo " + brl(p.custo) : ""}</small></div>`).join("")
+    || `<div style="cursor:default;color:var(--muted)">Nada no catálogo com essas palavras.</div>`;
+  $("i-sug").classList.add("show");
+}
+function marcarSug() { [...$("i-sug").children].forEach((d, i) => d.classList.toggle("ativo", i === _sugSel)); }
+function escolherSug(i) { const p = _sug[i]; if (!p) return; $("i-busca").value = p.codigo_barras; $("i-sug").classList.remove("show"); _sug = []; _sugSel = -1; incluirItem(); }
+async function incluirItem() {
+  const v = $("i-busca").value.trim();
+  if (!v) return;
+  const soDig = /^\d+$/.test(v);
+  const r = await postJSON(`/cotacao/painel/${CID}/item`, {
+    codigo_barras: soDig ? v : "", produto: soDig ? "" : v,
+    quantidade: $("i-qtd").value, unidade: $("i-un").value, embalagem: $("i-emb").value });
+  aviso("i-msg", r);
+  if (r.ok) { $("i-busca").value = ""; $("i-qtd").value = ""; $("i-emb").value = ""; $("i-busca").focus(); recarregar(); }
+}
+async function incluirLista() {
+  const r = await postJSON(`/cotacao/painel/${CID}/itens`, { codigos: $("i-lista").value });
+  aviso("i-msg", r);
+  if (r.recusados && r.recusados.length)
+    $("i-msg").textContent += " " + r.recusados.slice(0, 5).map(x => `${x.codigo}: ${x.msg}`).join(" · ");
+  if (r.ok) { $("i-lista").value = ""; recarregar(); }
+}
+
+// ── Fornecedores ─────────────────────────────────────────────────────────────
+const picker = fornecedorPicker($("p-forn"), { criar: true });
+async function incluirParticipante() {
+  const f = picker.get();
+  const r = await postJSON(`/cotacao/painel/${CID}/participante`, { fornecedor_id: f ? f.id : null, vendedor: $("p-vend").value });
+  aviso("p-msg", r);
+  if (r.ok) { $("p-forn").value = ""; picker.set(null); $("p-vend").value = ""; recarregar(); }
+}
+let _pt = null;
+function abrirParticipante(pid) {
+  const p = EST.participantes.find(x => x.id === pid); if (!p) return;
+  _pt = pid;
+  $("pt-tit").textContent = p.nome;
+  $("pt-vend").value = p.vendedor || ""; $("pt-prazo").value = p.prazo_pagamento || "";
+  $("pt-verba").value = p.verba ? nbr(p.verba) : ""; $("pt-vdesc").value = p.verba_desc || ""; $("pt-obs").value = p.obs || "";
+  $("pt-msg").textContent = "";
+  abrirModal("modal-pt");
+}
+async function salvarParticipante() {
+  const r = await postJSON(`/cotacao/painel/participante/${_pt}`, {
+    vendedor: $("pt-vend").value, prazo_pagamento: $("pt-prazo").value, verba: $("pt-verba").value,
+    verba_desc: $("pt-vdesc").value, obs: $("pt-obs").value });
+  if (r.ok) { fecharModal("modal-pt"); recarregar(); } else aviso("pt-msg", r);
+}
+async function excluirParticipante() {
+  if (!confirm("Tirar este fornecedor da cotação? Os lances dele saem do mapa.")) return;
+  const r = await del(`/cotacao/painel/participante/${_pt}`);
+  if (r.ok) { fecharModal("modal-pt"); recarregar(); } else aviso("pt-msg", r);
+}
+
+// ── Item ─────────────────────────────────────────────────────────────────────
+let _it = null;
+function abrirItem(iid) {
+  if (!aberta()) return;
+  const it = EST.itens.find(x => x.id === iid); if (!it) return;
+  _it = iid;
+  $("it-prod").value = it.produto; $("it-qtd").value = it.quantidade != null ? qbr(it.quantidade) : "";
+  $("it-un").value = it.unidade; $("it-emb").value = qbr(it.embalagem); $("it-msg").textContent = "";
+  abrirModal("modal-it");
+}
+async function salvarItem() {
+  const r = await postJSON(`/cotacao/painel/item/${_it}`, {
+    produto: $("it-prod").value, quantidade: $("it-qtd").value, unidade: $("it-un").value, embalagem: $("it-emb").value });
+  if (r.ok) { fecharModal("modal-it"); recarregar(); } else aviso("it-msg", r);
+}
+async function excluirItem() {
+  if (!confirm("Tirar este produto da lista?")) return;
+  const r = await del(`/cotacao/painel/item/${_it}`);
+  if (r.ok) { fecharModal("modal-it"); recarregar(); } else aviso("it-msg", r);
+}
+
+// ── Lance ────────────────────────────────────────────────────────────────────
+let _of = null;
+function abrirOferta(iid, pid) {
+  const it = EST.itens.find(x => x.id === iid), p = EST.participantes.find(x => x.id === pid);
+  if (!it || !p) return;
+  const o = it.ofertas[pid];
+  _of = { iid, pid, oid: o ? o.id : null, it };
+  $("of-tit").textContent = `${p.nome} · ${it.produto}`;
+  $("of-un").textContent = it.unidade_label + (it.embalagem !== 1 ? ` (${qbr(it.embalagem)} un)` : "");
+  const melhor = it.melhor_pid && it.ofertas[it.melhor_pid];
+  const up = it.ultimos_part[pid];
+  $("of-ctx").innerHTML = [
+    melhor ? `menor custo agora: <b class="num">${brl(melhor.efetivo)}</b> (${esc(EST.participantes.find(x => x.id === it.melhor_pid)?.nome || "")})` : "primeiro lance deste item",
+    it.ref.ultimo != null ? `último pago <b class="num">${brl(it.ref.ultimo)}</b>` : "",
+    up ? `este fornecedor vendeu a <b class="num">${brl(up.custo)}</b> em ${esc(up.data)}` : "",
+  ].filter(Boolean).join(" · ");
+  $("of-preco").value = o ? nbr(o.preco) : "";
+  $("of-bc").value = o && o.bonif_compra ? o.bonif_compra : "";
+  $("of-bg").value = o && o.bonif_ganha ? o.bonif_ganha : "";
+  $("of-bv").value = o && o.bonif_valor ? nbr(o.bonif_valor) : "";
+  $("of-ben").value = o ? (o.beneficio || "") : ""; $("of-obs").value = o ? (o.obs || "") : "";
+  $("of-retirar").style.display = o ? "" : "none";
+  $("of-hist").textContent = o && o.historico.length > 1
+    ? "Lances: " + o.historico.map(h => `${brl(h.preco)} (${h.quando})`).join(" → ") : "";
+  $("of-msg").textContent = "";
+  calcOferta();
+  abrirModal("modal-of");
+  setTimeout(() => { $("of-preco").focus(); $("of-preco").select(); }, 30);
+}
+const numIn = v => { v = String(v || "").trim().replace("R$", "").trim(); if (!v) return null;
+  if (v.includes(",")) v = v.replace(/\./g, "").replace(",", "."); const n = parseFloat(v); return isNaN(n) ? null : n; };
+function calcOferta() {
+  if (!_of) return;
+  const p = numIn($("of-preco").value), bc = numIn($("of-bc").value), bg = numIn($("of-bg").value), bv = numIn($("of-bv").value);
+  if (p == null) { $("of-calc").textContent = ""; return; }
+  let e = p; if (bc && bg) e = p * bc / (bc + bg);
+  const q = _of.it.quantidade;
+  if (bv && q) e -= bv / q;
+  let t = `Custo efetivo: <b class="num">${brl(e)}</b> por ${esc(_of.it.unidade_label)}`;
+  if (bv && !q) t += ` <span style="color:var(--warning)">· sem quantidade no item, a bonificação à parte não entra na conta</span>`;
+  $("of-calc").innerHTML = t;
+}
+["of-preco", "of-bc", "of-bg", "of-bv"].forEach(id => $(id).addEventListener("input", calcOferta));
+["of-preco", "of-bc", "of-bg", "of-bv", "of-ben", "of-obs"].forEach(id =>
+  $(id).addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); salvarOferta(); } }));
+async function salvarOferta() {
+  const r = await postJSON("/cotacao/painel/oferta", {
+    item_id: _of.iid, participante_id: _of.pid, preco: $("of-preco").value, bonif_compra: $("of-bc").value,
+    bonif_ganha: $("of-bg").value, bonif_valor: $("of-bv").value, beneficio: $("of-ben").value, obs: $("of-obs").value });
+  if (r.ok) { fecharModal("modal-of"); recarregar(); } else aviso("of-msg", r);
+}
+async function retirarOferta() {
+  if (!_of.oid || !confirm("Retirar este lance? Se ele era o vencedor, o item volta a ficar sem decisão.")) return;
+  const r = await del(`/cotacao/painel/oferta/${_of.oid}`);
+  if (r.ok) { fecharModal("modal-of"); recarregar(); } else aviso("of-msg", r);
+}
+
+// ── Decisão ──────────────────────────────────────────────────────────────────
+let _dc = null, _dcSel = null;
+function abrirDecisao(iid) {
+  const it = EST.itens.find(x => x.id === iid); if (!it) return;
+  _dc = it;
+  $("dc-tit").textContent = it.produto;
+  const ofs = Object.entries(it.ofertas).sort((a, b) => a[1].efetivo - b[1].efetivo);
+  _dcSel = it.sem_compra ? "__nao" : (it.vencedor_pid ? it.ofertas[it.vencedor_pid].id : (ofs[0] ? ofs[0][1].id : "__nao"));
+  $("dc-ops").innerHTML = ofs.map(([pid, o]) => {
+    const p = EST.participantes.find(x => x.id === pid);
+    return `<label class="dc-op" data-v="${o.id}"><input type="radio" name="dc" value="${o.id}">
+      <div><b>${esc(p ? p.nome : "")}</b> · <span class="num">${brl(o.efetivo)}</span>${pid === it.melhor_pid ? " · menor custo" : ""}
+      <small>${brl(o.preco)}${o.bonif_txt ? " · " + esc(o.bonif_txt) : ""}${o.beneficio ? " · " + esc(o.beneficio) : ""}${p && p.prazo_pagamento ? " · prazo " + esc(p.prazo_pagamento) : ""}</small></div></label>`;
+  }).join("") + `<label class="dc-op" data-v="__nao"><input type="radio" name="dc" value="__nao"><div><b>Não comprar</b><small>nenhuma oferta serve</small></div></label>`;
+  document.querySelectorAll("#dc-ops input").forEach(r => r.addEventListener("change", () => { _dcSel = r.value; marcarDc(); }));
+  $("dc-mot").value = it.motivo || ""; $("dc-msg").textContent = "";
+  marcarDc();
+  abrirModal("modal-dc");
+}
+function marcarDc() {
+  document.querySelectorAll("#dc-ops .dc-op").forEach(l => {
+    const s = l.dataset.v === _dcSel; l.classList.toggle("sel", s); l.querySelector("input").checked = s; });
+  const melhorId = _dc.melhor_pid ? _dc.ofertas[_dc.melhor_pid].id : null;
+  $("dc-mot-ob").innerHTML = _dcSel !== "__nao" && _dcSel !== melhorId ? "<em>*</em> (não é o menor custo)" : "(opcional)";
+}
+async function salvarDecisao() {
+  const body = _dcSel === "__nao" ? { sem_compra: true, motivo: $("dc-mot").value } : { oferta_id: _dcSel, motivo: $("dc-mot").value };
+  const r = await postJSON(`/cotacao/painel/item/${_dc.id}/decidir`, body);
+  if (r.ok) { fecharModal("modal-dc"); recarregar(); } else aviso("dc-msg", r);
+}
+async function desfazerDecisao() {
+  const r = await postJSON(`/cotacao/painel/item/${_dc.id}/decidir`, {});
+  if (r.ok) { fecharModal("modal-dc"); recarregar(); } else aviso("dc-msg", r);
+}
+async function escolherMelhores() {
+  const r = await postJSON(`/cotacao/painel/${CID}/melhores`, {});
+  if (!r.ok) alert(r.msg); recarregar();
+}
+
+// ── Status e fechamento ──────────────────────────────────────────────────────
+async function mudarStatus(acao) {
+  const perg = { cancelar: "Cancelar esta cotação?", reabrir: "Reabrir a cotação para mexer nos lances?" }[acao];
+  if (perg && !confirm(perg)) return;
+  const r = await postJSON(`/cotacao/painel/${CID}/status`, { acao });
+  if (!r.ok) alert(r.msg); recarregar();
+}
+async function pedido(pid, desfazer) {
+  if (desfazer && !confirm("Desmarcar o pedido lançado?")) return;
+  const ref = desfazer ? "" : ($("ped-" + pid)?.value || "");
+  const r = await postJSON(`/cotacao/painel/participante/${pid}/pedido`, { referencia: ref, desfazer: !!desfazer });
+  if (r.ok) recarregar(); else aviso("fx-msg-" + pid, r);
+}
+async function gerarDebito(pid) {
+  if (!confirm("Lançar em Débitos o valor a receber deste fornecedor (bonificação à parte + verba)?")) return;
+  const r = await postJSON(`/cotacao/painel/participante/${pid}/debito`, {});
+  if (r.ok) recarregar(); else aviso("fx-msg-" + pid, r);
+}
+async function copiar(pid, btn) {
+  const r = EST.resumo.find(x => x.participante_id === pid); if (!r) return;
+  try { await navigator.clipboard.writeText(r.texto); }
+  catch (e) {   // http sem permissão de área de transferência
+    const ta = document.createElement("textarea"); ta.value = r.texto; document.body.appendChild(ta);
+    ta.select(); document.execCommand("copy"); ta.remove();
+  }
+  const t = btn.textContent; btn.textContent = "Copiado"; setTimeout(() => btn.textContent = t, 1500);
+}
+
+function alternarSoMapa() {
+  document.body.classList.toggle("so-mapa");
+  $("btn-so-mapa").textContent = document.body.classList.contains("so-mapa") ? "Mostrar a lista" : "Só o mapa";
+}
+
+render();
+// outro aparelho pode estar mostrando o mapa (telão): atualiza enquanto aberta,
+// sem mexer em modal aberto.
+intervaloVisivel(() => { if (aberta() && !document.querySelector(".modal-overlay.show")) recarregar(); }, 10000);
+</script>
+{% endblock %}

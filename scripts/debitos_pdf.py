@@ -45,7 +45,7 @@ _COLS_CREDITO = [52, 70, 30, 30]           # natureza · pagamento · lançado �
 
 _STATUS_LABEL = {"aberto": "Aberto", "parcial": "Parcial", "quitado": "Quitado"}
 _STATUS_COR   = {"aberto": base.VERM, "parcial": base.AMBAR, "quitado": base.VERDE}
-_TIPO_LABEL   = {"vencimento": "Vencimento", "rebaxa": "Rebaixa"}
+_TIPO_LABEL   = {"vencimento": "Vencimento", "rebaxa": "Rebaixa", "acordo": "Acordo comercial"}
 
 TOPO_RANKING = 5   # linhas dos blocos da capa
 

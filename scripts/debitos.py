@@ -81,7 +81,7 @@ def _init_schema(conn):
             id          TEXT PRIMARY KEY,
             cnpj        TEXT NOT NULL,
             data        TEXT NOT NULL,
-            tipo        TEXT NOT NULL,   -- 'vencimento' | 'rebaxa'
+            tipo        TEXT NOT NULL,   -- 'vencimento' | 'rebaxa' | 'acordo'
             vendedor    TEXT,            -- setor/vendedor responsável (opcional)
             nf_numero   TEXT,
             produto     TEXT,
@@ -733,6 +733,47 @@ def adicionar_debito_rebaxa(cnpj, produto, quantidade, valor_unit, obs="", usuar
         conn.close()
 
 
+def adicionar_debito_acordo(cnpj, descricao, valor_total, obs="", usuario=None,
+                            periodo_tipo=None, periodo_inicio=None, periodo_fim=None,
+                            vendedor=""):
+    """Bonificação ou verba ACORDADA numa negociação (a cotação, /cotacao) que o
+    fornecedor ainda vai entregar. Guardado como a rebaixa (descrição em
+    `produto`, 1 × valor), então a edição e o relatório tratam igual; muda só
+    o rótulo ("Acordo comercial")."""
+    if not buscar_empresa(cnpj):
+        return False, "Empresa não encontrada.", None
+    vend = limpar_vendedor(vendedor)
+    desc = (descricao or "").strip()
+    if not desc:
+        return False, "Descrição do acordo é obrigatória.", None
+    valor = _parse_valor(valor_total)
+    if valor is None or valor <= 0:
+        return False, "Valor do acordo inválido.", None
+    per = _parse_periodo(periodo_tipo, periodo_inicio, periodo_fim)
+    if per is None:
+        return False, "Informe o período a que o débito se refere.", None
+    if per is False:
+        return False, "Período inválido.", None
+    p_tipo, p_ini, p_fim = per
+    conn = _conn()
+    try:
+        vend = _canon_vendedor(conn, cnpj, vend)
+        did = _uid()
+        conn.execute(
+            "INSERT INTO debitos (id, cnpj, data, tipo, vendedor, produto, quantidade, valor_unit, "
+            "valor_total, obs, periodo_tipo, periodo_inicio, periodo_fim) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (did, cnpj, _agora(), "acordo", vend, desc, 1, valor, valor, (obs or "").strip(),
+             p_tipo, p_ini, p_fim))
+        _auditar(conn, "debito", did, "criar",
+                 f"acordo {desc} · R$ {valor:.2f} · {_periodo_label(p_tipo, p_ini, p_fim)}"
+                 + (f" · vendedor {vend}" if vend else ""), usuario)
+        conn.commit()
+        return True, f"Acordo de R$ {valor:.2f} registrado em débitos.", did
+    finally:
+        conn.close()
+
+
 def excluir_debito(id_debito, usuario=None):
     conn = _conn()
     try:
@@ -784,7 +825,7 @@ def editar_debito(id_debito, valor_total=None, nf_numero=None, produto=None,
                 return False, "Valor inválido."
             campos = {"nf_numero": nf, "valor_total": novo_valor}
             resumo = f"vencimento NF {nf} · R$ {novo_valor:.2f}"
-        else:  # rebaxa
+        else:  # rebaxa | acordo (mesma forma: descrição, quantidade × valor)
             prod = (produto or "").strip()
             if not prod:
                 return False, "Nome do produto é obrigatório."
@@ -798,7 +839,7 @@ def editar_debito(id_debito, valor_total=None, nf_numero=None, produto=None,
                 return False, "Quantidade ou valor unitário inválido."
             campos = {"produto": prod, "quantidade": qtd, "valor_unit": v_uni,
                       "valor_total": novo_valor}
-            resumo = f"rebaxa {prod} · R$ {novo_valor:.2f}"
+            resumo = f"{d['tipo']} {prod} · R$ {novo_valor:.2f}"
 
         if novo_valor + _EPS < valor_pago:
             return False, (f"O novo valor R$ {novo_valor:.2f} é menor que o já pago "

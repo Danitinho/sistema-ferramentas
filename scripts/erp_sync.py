@@ -40,9 +40,13 @@ O que vem de onde (conferido contra o TXT de 30/10 e os PDFs, 03/12/2026):
     A quantidade vem fracionada (kg), mais exata que a do PDF.
   • fornecedores ← `Fornecedores.CodFor` preenche o `numero` (código no RADGe)
     de quem tem CNPJ e ainda não tem número. Nunca sobrescreve.
+  • compras ← `Entradas` + `ItensEntrada` (notas de compra e de bonificação
+    dos últimos `COMPRAS_MESES` meses) → `compras.db`, o histórico de preço
+    pago por fornecedor que a cotação mostra ao lado das ofertas. ~45 mil
+    linhas, menos de 1 s (03/12/2026). Regras em `scripts/compras.py`.
 
 Agendador (thread daemon, como o do backup): catálogo a cada
-`INTERVALO_MIN` minutos; vendas e fornecedores uma vez por dia, depois de
+`INTERVALO_MIN` minutos; vendas, fornecedores e compras uma vez por dia, depois de
 `HORA_VENDAS` (o BI do ERP já recalculou). Mês corrente e anterior são sempre
 refeitos (o anterior recebe lançamentos atrasados); os mais antigos só se
 faltarem.
@@ -78,6 +82,7 @@ FATIA_A, FATIA_B = 0.20, 0.30   # Curva ABC por quantidade de itens (regra do RA
 # ou a de vendas passou de um dia e meio.
 ATRASO_CATALOGO_MIN = 3 * INTERVALO_MIN + 10
 ATRASO_VENDAS_H = 36
+COMPRAS_MESES = int(os.environ.get("ERP_COMPRAS_MESES", "13"))
 
 
 # ── Consultas (só SELECT; `erp_sql.ler` recusa o resto) ───────────────────────
@@ -119,6 +124,45 @@ SQL_VENDAS_ULTIMO_DIA = f"""
 SELECT TOP 1 v.Data, v.Empresa FROM TBL_MYBI_VENDAS_ACRESCIMO_DESCONTO v
 WHERE v.Data >= ? AND v.Data < ? AND {_EM_LOJAS} AND v.TipoVenda = 'VENDA'
 ORDER BY v.Data DESC
+"""
+
+# Notas de compra e de bonificação (tipos em `compras.py`), das mesmas lojas
+# das vendas. `e.Entrada <= ?` corta as datas digitadas erradas (há nota "de
+# 2048"). Filtro por data: `Entradas` tem ~51 mil notas desde 2007.
+SQL_COMPRAS = f"""
+SELECT e.Entrada, e.NumeroNF, e.CodFor, e.CodTipoNF, e.CodLoja,
+       f.NomeFor, f.NomeFantasia,
+       i.CodProd, i.QtdCx, i.QtdEmbalag, i.ValorTotal, i.ValorIPI, i.ValorICMSST
+FROM Entradas e
+JOIN ItensEntrada i ON i.Cod_Entrada = e.Cod_Entrada AND i.CodLoja = e.CodLoja
+LEFT JOIN Fornecedores f ON f.CodFor = e.CodFor
+WHERE e.Entrada >= ? AND e.Entrada <= ?
+  AND e.CodLoja IN ({','.join('?' * len(VENDAS_LOJAS))})
+  AND e.CodTipoNF IN (1102, 2102, 1403, 2403, 1910, 2910)
+  AND ISNULL(e.NFCancelado, 'N') <> 'S'
+"""
+
+# As ULTIMAS_POR_PRODUTO compras mais recentes de cada produto em TODO o
+# histórico (desde 2007): o espelho de 13 meses não cobre o produto comprado
+# há mais tempo, e a cotação precisa mostrar de quem e por quanto foi a última
+# compra mesmo assim. ~216 mil linhas, ~0,2 s no ERP (03/12/2026). Só compra
+# (bonificação não é preço).
+ULTIMAS_POR_PRODUTO = 5
+SQL_ULTIMAS_COMPRAS = f"""
+SELECT x.* FROM (
+  SELECT e.Entrada, e.NumeroNF, e.CodFor, e.CodTipoNF, e.CodLoja,
+         f.NomeFor, f.NomeFantasia,
+         i.CodProd, i.QtdCx, i.QtdEmbalag, i.ValorTotal, i.ValorIPI, i.ValorICMSST,
+         ROW_NUMBER() OVER (PARTITION BY i.CodProd
+                            ORDER BY e.Entrada DESC, e.Cod_Entrada DESC, i.ValorTotal DESC) AS n
+  FROM Entradas e
+  JOIN ItensEntrada i ON i.Cod_Entrada = e.Cod_Entrada AND i.CodLoja = e.CodLoja
+  LEFT JOIN Fornecedores f ON f.CodFor = e.CodFor
+  WHERE e.Entrada <= ?
+    AND e.CodLoja IN ({','.join('?' * len(VENDAS_LOJAS))})
+    AND e.CodTipoNF IN (1102, 2102, 1403, 2403)
+    AND ISNULL(e.NFCancelado, 'N') <> 'S'
+) x WHERE x.n <= {ULTIMAS_POR_PRODUTO}
 """
 
 SQL_FORNECEDORES = """
@@ -188,6 +232,33 @@ def registro_catalogo(linha):
         "data_cadastro": _data(linha.get("DataCadastro")),
         "atualizado": _data(linha.get("Atualizado")),
         "extras": {k: v for k, v in extras.items() if v},
+    }
+
+
+def registro_compra(linha):
+    """Uma linha de SQL_COMPRAS → registro de `compras.substituir` (ou None).
+    Custo por UNIDADE, com IPI e ST: é o que sai do bolso por unidade."""
+    from scripts import compras
+    cod = _texto(linha.get("CodProd"))
+    dia = _data(linha.get("Entrada"))
+    try:
+        cx = float(linha.get("QtdCx") or 0)
+        emb = float(linha.get("QtdEmbalag") or 0) or 1.0
+    except (TypeError, ValueError):
+        return None
+    un = cx * emb
+    if not cod or not dia or un <= 0:
+        return None
+    total = sum(float(linha.get(c) or 0) for c in ("ValorTotal", "ValorIPI", "ValorICMSST"))
+    tipo_nf = int(linha.get("CodTipoNF") or 0)
+    tipo = "bonificacao" if tipo_nf in compras.TIPOS_BONIFICACAO else "compra"
+    nome = _texto(linha.get("NomeFantasia")) or _texto(linha.get("NomeFor"))
+    return {
+        "codigo_interno": cod, "data": dia, "nf": _texto(linha.get("NumeroNF")),
+        "cod_for": _texto(linha.get("CodFor")), "fornecedor": nome, "tipo": tipo,
+        "quantidade": round(un, 4), "embalagem": round(emb, 4),
+        "custo_un": round(total / un, 4) if total > 0 else None,
+        "loja": _texto(linha.get("CodLoja")),
     }
 
 
@@ -452,7 +523,29 @@ def sincronizar_fornecedores(usuario=None):
     return _medir("fornecedores", rodar)
 
 
-PARTES = ("catalogo", "vendas", "fornecedores")
+def sincronizar_compras(usuario=None, hoje=None):
+    """Refaz o `compras.db` com as notas dos últimos `COMPRAS_MESES` meses."""
+    from scripts import compras
+
+    def rodar():
+        dia = hoje or date.today()
+        n = dia.year * 12 + dia.month - 1 - COMPRAS_MESES      # 1º dia, N meses atrás
+        desde = date(n // 12, n % 12 + 1, 1)
+        ate = datetime.combine(dia, datetime.max.time().replace(microsecond=0))
+        conn = erp_sql.conectar()
+        try:
+            linhas = erp_sql.ler(SQL_COMPRAS, (desde, ate, *VENDAS_LOJAS), conn=conn)
+            ultimas = erp_sql.ler(SQL_ULTIMAS_COMPRAS, (ate, *VENDAS_LOJAS), conn=conn)
+        finally:
+            conn.close()
+        regs = [r for r in (registro_compra(l) for l in linhas) if r]
+        ult = [r for r in (registro_compra(l) for l in ultimas) if r]
+        return compras.substituir(regs, desde=desde.isoformat(), ultimas=ult,
+                                  usuario=usuario or "sincronização")
+    return _medir("compras", rodar)
+
+
+PARTES = ("catalogo", "vendas", "fornecedores", "compras")
 SITUACOES = PARTES + ("estrutura", "conferencia")   # rodam junto do catálogo
 
 
@@ -470,6 +563,8 @@ def sincronizar(partes=PARTES, todos_meses=False, usuario=None):
             res["vendas"] = sincronizar_vendas(todos=todos_meses, usuario=usuario)
         if "fornecedores" in partes:
             res["fornecedores"] = sincronizar_fornecedores(usuario)
+        if "compras" in partes:
+            res["compras"] = sincronizar_compras(usuario)
         ok = all(r.get("ok") for r in res.values())
         return {"ok": ok, "partes": res,
                 "msg": " ".join(r.get("msg", "") for r in res.values()).strip()}
@@ -515,6 +610,7 @@ def saude(agora=None):
     out = {"configurado": erp_sql.configurado(), "config": erp_sql.configuracao(),
            "intervalo_min": INTERVALO_MIN, "hora_vendas": HORA_VENDAS,
            "vendas_lojas": " e ".join(str(n) for n in VENDAS_LOJAS), "vendas_desde": VENDAS_DESDE,
+           "compras_meses": COMPRAS_MESES,
            "partes": partes, "atrasado": False, "motivo_atraso": ""}
     if not out["configurado"]:
         out["motivo"] = _motivo_nao_configurado()
@@ -550,11 +646,11 @@ def _vendas_devidas(agora):
 
 
 def rodada(agora=None):
-    """Uma volta do agendador: catálogo sempre; vendas e fornecedores 1x/dia."""
+    """Uma volta do agendador: catálogo sempre; vendas, fornecedores e compras 1x/dia."""
     agora = agora or datetime.now()
     partes = ["catalogo"]
     if _vendas_devidas(agora):
-        partes += ["vendas", "fornecedores"]
+        partes += ["vendas", "fornecedores", "compras"]
     return sincronizar(partes, usuario="sincronização")
 
 

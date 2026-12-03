@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block title %}Cotação de compra{% endblock %}
+{% block header_title %}Cotação de compra{% endblock %}
+{% block breadcrumb %}<a href="/">Menu principal</a> · Cadastro · Cotação de compra{% endblock %}
+
+{% block extra_head %}
+<style>
+  .ct-form { display: grid; grid-template-columns: 1fr; gap: 6px 14px; }
+  @media (min-width: 760px) { .ct-form { grid-template-columns: 2fr 1fr 2fr; } }
+  .ct-tb { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .ct-tb th { text-align: left; font-size: 12.5px; color: var(--muted); font-weight: 500;
+    padding: 8px 14px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  .ct-tb td { padding: 10px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .ct-tb tr:last-child td { border-bottom: none; }
+  .ct-tb .dir { text-align: right; white-space: nowrap; }
+  .ct-tb a.ct-nome { font-weight: 500; }
+  .ct-sub { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+  .ct-wrap { overflow-x: auto; }
+  .ct-como { font-size: 13.5px; color: var(--ink-2); line-height: 1.55; margin: 0; padding-left: 18px; }
+  .ct-como li { margin-bottom: 4px; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="card">
+  <div class="card-title">Nova cotação</div>
+  <div class="ct-form">
+    <div>
+      <label for="n-titulo">Nome <em>*</em></label>
+      <input type="text" id="n-titulo" placeholder="ex.: Mercearia — dezembro" autocomplete="off">
+    </div>
+    <div>
+      <label for="n-data">Data da reunião</label>
+      <input type="date" id="n-data" value="{{ hoje }}">
+    </div>
+    <div>
+      <label for="n-obs">Observação</label>
+      <input type="text" id="n-obs" placeholder="opcional">
+    </div>
+  </div>
+  <div style="display:flex;gap:10px;align-items:center;margin-top:14px;flex-wrap:wrap">
+    <button class="btn btn-primary" id="btn-criar" onclick="criar()">Criar e montar a lista</button>
+    <span id="n-msg" style="font-size:13.5px"></span>
+  </div>
+</div>
+
+<div class="card card-flush full">
+  <div class="card-head"><span class="ttl">Cotações</span>
+    <span class="hint">abertas primeiro</span></div>
+  {% if cotacoes %}
+  <div class="ct-wrap">
+  <table class="ct-tb">
+    <thead><tr><th>Nº</th><th>Cotação</th><th>Reunião</th><th class="dir">Itens</th>
+      <th class="dir">Fornecedores</th><th class="dir">Lances</th><th>Situação</th></tr></thead>
+    <tbody>
+    {% for c in cotacoes %}
+    <tr>
+      <td class="num">{{ c.numero }}</td>
+      <td><a class="ct-nome" href="{{ url_for('cotacao.tela', cid=c.id) }}">{{ c.titulo }}</a>
+        <div class="ct-sub">criada por {{ c.criado_por or '—' }} em <span class="num">{{ c.criado_fmt }}</span>{% if c.obs %} · {{ c.obs }}{% endif %}</div></td>
+      <td class="num">{{ c.data_fmt or '—' }}</td>
+      <td class="dir num">{{ c.n_itens }}</td>
+      <td class="dir num">{{ c.n_part }}</td>
+      <td class="dir num">{{ c.n_ofertas }}</td>
+      <td><span class="pill {{ {'aberta': 'p-parcial', 'fechada': 'p-quitado', 'cancelada': 'p-aberto'}[c.status] }}">{{ c.status_label }}</span></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <div class="empty-state">Nenhuma cotação ainda.</div>
+  {% endif %}
+</div>
+
+<div class="card">
+  <div class="card-title">Como funciona</div>
+  <ol class="ct-como">
+    <li><b>Monte a lista</b>: bipe ou cole os códigos de barras, ou busque pelo nome. Cada item mostra o último preço pago, o menor do último ano e quanto vende por mês.</li>
+    <li><b>Chame os fornecedores</b> que vão disputar.</li>
+    <li><b>Na reunião</b>, lance as ofertas no mapa. Preço, bonificação na nota (10 + 1), bonificação à parte em R$ e benefícios. O menor custo efetivo de cada item fica marcado. Lance novo do mesmo fornecedor substitui o anterior, mas o anterior continua guardado.</li>
+    <li><b>Feche</b>: escolha o vencedor de cada item (se não for o mais barato, diga o motivo), mande o resumo ao vendedor pelo WhatsApp, marque o nº do pedido lançado no ERP e mande a bonificação ou verba combinada para Débitos.</li>
+  </ol>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+const $ = id => document.getElementById(id);
+$("n-titulo").addEventListener("keydown", e => { if (e.key === "Enter") criar(); });
+async function criar() {
+  const msg = $("n-msg");
+  $("btn-criar").disabled = true;
+  const r = await postJSON("{{ url_for('cotacao.painel_criar') }}", {
+    titulo: $("n-titulo").value, data_reuniao: $("n-data").value, obs: $("n-obs").value });
+  $("btn-criar").disabled = false;
+  if (r.ok) { location.href = "/cotacao/" + r.id; return; }
+  msg.style.color = "var(--danger)"; msg.textContent = r.msg || r.erro;
+}
+</script>
+{% endblock %}

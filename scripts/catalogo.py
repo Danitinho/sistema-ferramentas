@@ -680,6 +680,24 @@ def _buscar(conn, codigo_barras):
     return out
 
 
+def buscar_por_nome(texto, limite=20):
+    """Produtos cuja descrição tem TODAS as palavras digitadas (em qualquer
+    ordem, sem diferenciar maiúscula). Para escolher um produto sem o código
+    de barras à mão (a lista da cotação). Descontinuado vai para o fim."""
+    palavras = [p for p in (texto or "").upper().split() if p][:6]
+    if not palavras or len("".join(palavras)) < 3:
+        return []
+    sql = ("SELECT * FROM produtos WHERE "
+           + " AND ".join("UPPER(descricao) LIKE ?" for _ in palavras)
+           + " ORDER BY (extras LIKE '%\"Descontinuado\"%'), descricao LIMIT ?")
+    conn = _conn()
+    try:
+        rs = conn.execute(sql, [f"%{p}%" for p in palavras] + [int(limite)]).fetchall()
+    finally:
+        conn.close()
+    return [_linha(r, True) for r in rs]
+
+
 def status():
     """Estado do catálogo, para a tela de atualização."""
     conn = _conn()

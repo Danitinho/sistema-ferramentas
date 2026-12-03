@@ -1,7 +1,7 @@
 """
 scripts/erp_routes.py
 Blueprint /sistema/erp: a situação da leitura do banco do ERP (catálogo,
-vendas, fornecedores) e os botões para sincronizar agora.
+vendas, fornecedores, compras) e os botões para sincronizar agora.
 
 Endpoints da tela se chamam `painel_*` — nunca `api_*` (CLAUDE.md, seção 10-B).
 Reimportar TODOS os meses de venda substitui os meses que vieram de PDF: só
@@ -40,7 +40,7 @@ def painel_testar():
 
 @erp_bp.route("/api/sincronizar", methods=["POST"])
 def painel_sincronizar():
-    """{partes: [catalogo|vendas|fornecedores]} — vazio = todas."""
+    """{partes: [catalogo|vendas|fornecedores|compras]} — vazio = todas."""
     partes = (request.get_json(silent=True) or {}).get("partes") or list(erp_sync.PARTES)
     partes = [p for p in partes if p in erp_sync.PARTES]
     res = erp_sync.sincronizar(partes, usuario=_usuario())

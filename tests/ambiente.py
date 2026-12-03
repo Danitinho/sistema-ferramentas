@@ -95,6 +95,10 @@ class Ambiente:
             perdas.BANCO = self.caminho("perdas.db")
         except ImportError:
             pass
+        from scripts import cotacao, compras
+        for mod, nome in ((cotacao, "cotacao.db"), (compras, "compras.db")):
+            mod.DADOS_DIR = self.dados
+            mod.BANCO = self.caminho(nome)
 
     def criar_usuario(self, usuario, senha="segredo1", papel="usuario", agente=False):
         from scripts import auth

@@ -231,6 +231,7 @@
       <div class="deb-ident">
         <div class="l1">
           {% if d.tipo == 'vencimento' %}<span class="tag tag-v">Vencimento</span> <span>NF <span class="num">{{ d.nf_numero }}</span></span>
+          {% elif d.tipo == 'acordo' %}<span class="tag tag-r">Acordo comercial</span> <span>{{ d.produto }}</span>
           {% else %}<span class="tag tag-r">Rebaixa</span> <span>{{ d.produto }}</span>{% endif %}
           <span class="pill p-{{ d.status }}">{{ d.status | capitalize }}</span>
           {% if d.vendedor %}<span class="tag tag-vend">{{ d.vendedor }}</span>{% endif %}
@@ -513,7 +514,7 @@ function abrirEditarDebito(id) {
   if (!d) return;
   _modoDebito = "editar"; _editId = id;
   $("debito-tipo-seg").style.display = "none";   // tipo é fixo na edição
-  selecionarTipo(d.tipo);
+  selecionarTipo(d.tipo === "acordo" ? "rebaxa" : d.tipo);   // acordo = descrição × valor, como a rebaixa
   if (d.tipo === "vencimento") {
     $("v-nf").value = d.nf_numero || "";
     $("v-valor").value = d.valor_total;

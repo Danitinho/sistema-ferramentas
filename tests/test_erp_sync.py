@@ -16,7 +16,7 @@ class ERPFalso:
     """Responde às consultas do erp_sync pelo texto do SQL."""
 
     def __init__(self):
-        self.produtos, self.vendas, self.fornecedores = [], {}, []
+        self.produtos, self.vendas, self.fornecedores, self.compras = [], {}, [], []
         self.ultimo_dia, self.falhar = {}, False
         self.consultas = []
 
@@ -34,6 +34,8 @@ class ERPFalso:
             d = self.ultimo_dia.get(params[0].strftime("%Y-%m"))
             return [{"Data": datetime.combine(d, datetime.min.time()),
                      "Empresa": "LOJA TESTE"}] if d else []
+        if "FROM Entradas e" in sql:
+            return list(self.compras)
         if "FROM Fornecedores" in sql:
             return list(self.fornecedores)
         raise AssertionError("consulta inesperada: " + sql[:60])
@@ -362,6 +364,50 @@ class TestFornecedores(_ComERPFalso):
         self.assertEqual(nums[a["id"]], "501")
         self.assertIsNone(nums[b["id"]])          # dois cadastros no ERP: não chuta
         self.assertEqual(nums[c["id"]], "999")    # número digitado nunca é trocado
+
+
+def _compra(cod, dia, codfor, nome, tipo, cx, emb, total, ipi=0, st=0, nf="1"):
+    return {"Entrada": datetime(*dia), "NumeroNF": nf, "CodFor": codfor, "CodTipoNF": tipo,
+            "CodLoja": 3, "NomeFor": nome + " LTDA", "NomeFantasia": nome, "CodProd": cod,
+            "QtdCx": Decimal(cx), "QtdEmbalag": Decimal(emb), "ValorTotal": Decimal(total),
+            "ValorIPI": Decimal(ipi), "ValorICMSST": Decimal(st)}
+
+
+class TestCompras(_ComERPFalso):
+    def test_registro_custo_por_unidade(self):
+        r = self.sync.registro_compra(_compra("008447", (2026, 12, 3), 3109, "ACME", 2102,
+                                              3, 12, "405.00", ipi="12.00", st="15.00"))
+        self.assertEqual(r["quantidade"], 36)
+        self.assertEqual(r["custo_un"], 12.0)          # (405 + 12 + 15) / 36
+        self.assertEqual((r["tipo"], r["cod_for"], r["fornecedor"]), ("compra", "3109", "ACME"))
+        b = self.sync.registro_compra(_compra("008447", (2026, 12, 3), 3109, "ACME", 1910, 1, 12, "60"))
+        self.assertEqual(b["tipo"], "bonificacao")
+        self.assertIsNone(self.sync.registro_compra(_compra("008447", (2026, 12, 3), 1, "X", 2102, 0, 12, "1")))
+
+    def test_sincroniza_e_resume_por_fornecedor(self):
+        from scripts import compras
+        self.erp.compras = [
+            _compra("000777", (2026, 10, 1), 10, "ALFA", 2102, 2, 10, "100.00", nf="11"),   # 5,00
+            _compra("000777", (2026, 11, 5), 20, "BETA", 1102, 1, 10, "45.00", nf="22"),    # 4,50
+            _compra("000777", (2026, 11, 20), 10, "ALFA", 2102, 1, 10, "52.00", nf="33"),   # 5,20
+            _compra("000777", (2026, 11, 21), 10, "ALFA", 1910, 1, 10, "52.00", nf="34"),   # bonif.
+            # caixa lançada como 1 unidade (52/un): fora da curva, não vira "último"
+            _compra("000777", (2026, 11, 25), 10, "ALFA", 2102, 1, 1, "52.00", nf="35"),
+        ]
+        r = self.sync.sincronizar(["compras"])
+        self.assertTrue(r["ok"], r)
+        self.assertIn("Entradas", self.erp.consultas[-1])
+        h = compras.historico(["000777"])["000777"]
+        self.assertEqual((h["ultima"]["custo_un"], h["ultima"]["fornecedor"]), (5.2, "ALFA"))
+        self.assertEqual((h["menor"]["custo_un"], h["menor"]["fornecedor"]), (4.5, "BETA"))
+        self.assertEqual(h["fora_da_curva"], 1)
+        alfa = next(f for f in h["por_fornecedor"] if f["cod_for"] == "10")
+        self.assertEqual((alfa["ultimo_custo"], alfa["menor_custo"], alfa["compras"],
+                          alfa["bonificado_un"]), (5.2, 5.0, 2, 10))
+        # ERP sem resposta não apaga o histórico
+        self.erp.compras = []
+        self.assertFalse(self.sync.sincronizar(["compras"])["ok"])
+        self.assertIn("000777", compras.historico(["000777"]))
 
 
 class TestTela(_ComERPFalso):

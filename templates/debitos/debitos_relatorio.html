@@ -216,7 +216,7 @@
         <div class="lg-row">
           <div class="lg-doc">
             <div class="d1">
-              {% if d.tipo == 'vencimento' %}<span class="tag tag-v">Vencimento</span>{% else %}<span class="tag tag-r">Rebaixa</span>{% endif %}
+              {% if d.tipo == 'vencimento' %}<span class="tag tag-v">Vencimento</span>{% elif d.tipo == 'acordo' %}<span class="tag tag-r">Acordo comercial</span>{% else %}<span class="tag tag-r">Rebaixa</span>{% endif %}
               {{ d.rotulo }}
               {% if d.vendedor %}<span class="tag tag-vend">{{ d.vendedor }}</span>{% endif %}
             </div>

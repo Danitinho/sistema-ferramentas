@@ -47,8 +47,9 @@ INTERVALO_HORAS  = float(os.environ.get("BACKUP_INTERVALO_HORAS", "24"))
 # Retenção específica de um banco. `catalogo.db` é um espelho REIMPORTÁVEL do
 # cadastro do ERP (~14 MB): 30 cópias seriam ~420 MB de backup para um dado que
 # se refaz em segundos reenviando o arquivo. Duas bastam para não ficar sem a
-# foto vigente enquanto ninguém reexporta.
-RETENCAO_POR_BANCO = {"catalogo.db": 2}
+# foto vigente enquanto ninguém reexporta. `compras.db` (histórico de compras,
+# seção 27) também é espelho do ERP, refeito todo dia.
+RETENCAO_POR_BANCO = {"catalogo.db": 2, "compras.db": 2}
 
 _TS_FMT = "%Y-%m-%d_%H%M"
 
