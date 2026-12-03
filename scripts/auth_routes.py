@@ -38,6 +38,8 @@ ENDPOINTS_ADMIN = {
     "backup.api_restaurar",
     "agente.pareamento_aprovar", "agente.pareamento_recusar", "agente.maquina_revogar",
     "reclassificacao.revogar_operador",
+    # refaz pelo ERP os meses de venda que vieram de PDF
+    "erp.painel_vendas_todas",
 }
 # Precisa de ACESSO AO AGENTE: o que manda o robô digitar no RADGe ou mexe no
 # controle dele. O painel /agente inteiro (menos a API da máquina, que tem

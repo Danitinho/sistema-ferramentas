@@ -30,12 +30,17 @@
 <div class="card">
   <div class="cat-foto">
     {% if status.vazio %}
-      <b>O catálogo está vazio.</b> Importe o arquivo de produtos do ERP pelo
+      <b>O catálogo está vazio.</b> Ele é lido do banco do ERP a cada 30 minutos —
+      veja <a href="/sistema/erp">Dados do ERP</a>. Sem o ERP, importe o TXT pelo
       <a href="/vencidos">Controle de vencidos</a> (botão de atualizar o catálogo).
     {% else %}
       {{ "{:,}".format(status.total).replace(",", ".") }} produtos · foto do ERP de
       <b>{{ status.ultima.quando_fmt if status.ultima else "data desconhecida" }}</b>
+      {% if status.ultima and status.ultima.arquivo == "ERP (SQL Server)" %}
+      — lida do banco do ERP; atualiza a cada 30 minutos (<a href="/sistema/erp">Dados do ERP</a>).
+      {% else %}
       — os preços são os daquela exportação, não os de agora.
+      {% endif %}
     {% endif %}
   </div>
   <label for="codigos">Códigos de barras (um por linha, ou separados por espaço, vírgula ou ponto e vírgula)</label>

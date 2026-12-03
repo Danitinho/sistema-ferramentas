@@ -32,6 +32,12 @@ Ferramentas atuais, agrupadas por setor:
 
 Algumas ainda são *placeholders* (ver seção 10).
 
+> **Dados de produto e de venda vêm do banco do ERP** (03/12/2026, seção 24):
+> o sistema LÊ o SQL Server do RADGe (somente leitura) e mantém as cópias
+> locais `catalogo.db` e `vendas.db` atualizadas sozinho. O que é da loja
+> (vencidos, avisos, débitos, perdas, rebaixas...) continua só nos bancos
+> locais. O TXT do catálogo e o PDF da Curva ABC ficaram como alternativa.
+
 > **Acesso protegido por login.** Há uma guarda global (`before_request`) que
 > exige sessão para tudo, menos `/login`, `/setup` e estáticos. No primeiro
 > acesso (banco de usuários vazio) o sistema leva para `/setup` para criar o
@@ -85,6 +91,8 @@ testes, reinicia o serviço.
 - `pdfplumber` — extração dos relatórios Curva ABC em PDF.
 - `openpyxl` — leitura/escrita de planilhas Excel.
 - `reportlab` — relatórios em PDF.
+- `pyodbc` — leitura do banco do ERP (seção 24). O driver ODBC "SQL Server"
+  que vem com todo Windows basta. Sem o pacote, nada sai do ar.
 
 ---
 
@@ -118,6 +126,9 @@ sistema_ferramentas_refatorado/
 │   ├── db_util.py             # preparo do esquema SQLite uma vez por processo
 │   ├── perdas.py / perdas_routes.py   # perdas da loja (seção 20)
 │   ├── vencidos_rebaixa.py    # rebaixa do que vai sobrar no vencimento (seção 20)
+│   ├── erp_sql.py             # conexão SOMENTE LEITURA ao SQL Server do ERP (seção 24)
+│   ├── erp_sync.py            # ERP -> catalogo.db / vendas.db / nº de fornecedor
+│   ├── erp_routes.py          # Blueprint /sistema/erp (situação + sincronizar agora)
 │   └── certificado.py / certificado_routes.py  # CA da loja + /certificado (seção 21)
 │
 ├── templates/             # CAMADA DE VIEW (Jinja2, todas estendem base.html)
@@ -189,6 +200,7 @@ MODULOS = [
     ("scripts.agente_erp_routes", "agente_bp"),       # /agente (seção 18)
     ("scripts.certificado_routes", "certificado_bp"),  # /certificado (público)
     ("scripts.perdas_routes",     "perdas_bp"),       # /perdas (seção 20)
+    ("scripts.erp_routes",        "erp_bp"),          # /sistema/erp (seção 24)
 ]
 ```
 Ao adicionar um módulo novo, some uma entrada aqui — **não** volte a importar o
@@ -400,13 +412,15 @@ Não há um banco único. Cada módulo persiste de um jeito:
 |-------------------|-------------------------------|---------|
 | Débitos/pagamentos/alocações | `dados/debitos.db` | SQLite |
 | Fornecedores (cadastro central) | `dados/fornecedores.db` | SQLite |
-| Catálogo de produtos (espelho do ERP) | `dados/catalogo.db` | SQLite |
+| Catálogo de produtos (espelho do ERP, lido do SQL do ERP) | `dados/catalogo.db` | SQLite |
 | Produtos vencidos + rebaixas | `dados/vencidos.db`  | SQLite |
 | Perdas da loja    | `dados/perdas.db`             | SQLite |
 | CA da loja e certificado HTTPS | `dados/tls/`     | PEM (a chave da CA vai no backup, nunca no git) |
 | Usuários + SECRET_KEY | `dados/sistema.db` + `dados/secret.key` | SQLite + arquivo |
 | Layouts de placa  | `assets/layouts/*.json`       | JSON |
-| Relatórios venda  | `dados/relatorios/vendas.db`  | SQLite |
+| Relatórios venda (lido do SQL do ERP) | `dados/relatorios/vendas.db`  | SQLite |
+| Conexão com o banco do ERP (tem a senha) | `dados/erp_sql.json` | JSON (fora do git e do backup) |
+| Situação da sincronização com o ERP | `dados/erp_sync.json` | JSON |
 | Reclassificação merceológica | `dados/reclassificacao.db` | SQLite |
 | Agente geral do ERP (máquinas, pedidos, log, mapa) | `dados/agente.db` | SQLite |
 | Estrutura merceológica (referência, versionada) | `dados/estrutura_grupos.json` | JSON |
@@ -444,6 +458,13 @@ artefato em si precisa ser aberto por humanos.
 Converte relatórios "Curva ABC de Vendas de Produtos" (sistema RADInfo) de PDF
 para Excel **e** consolida tudo num SQLite, permitindo consultar quanto cada
 produto vendeu mês a mês por código de barras.
+
+> **Desde 03/12/2026 os meses vêm do banco do ERP** (`erp_sync`, seção 24),
+> todo dia, no mesmo formato de `vendas`/`relatorios` (Curva ABC refeita no
+> `montar_mes`; `relatorios.arquivo = "ERP (SQL Server)"`). O fluxo de PDF
+> abaixo continua valendo como alternativa e o `curva_abc.py` não mudou — só
+> passou a ser importado dentro de `processar_entrada`, para a sincronização
+> não depender do pdfplumber.
 
 ### Arquivos
 - `scripts/curva_abc.py` — **extração por coordenadas (X/Y) do PDF** + geração
@@ -1819,7 +1840,9 @@ Tabela **plana**: uma linha por registro, **autofiltro**, painel congelado em
 ## 17. Catálogo de produtos (`/catalogo`)
 
 `scripts/catalogo.py` + `catalogo_routes.py` + `dados/catalogo.db`. Espelho do
-cadastro do ERP, alimentado por um TXT exportado ("todos os produtos"). Serve
+cadastro do ERP, **lido do banco do ERP a cada 30 min** (`erp_sync` →
+`catalogo.substituir`, seção 24); o TXT exportado ("todos os produtos",
+`importar`) ficou como alternativa. Serve
 para que **bipar o código de barras já preencha nome, custo e venda** nos
 formulários de aviso e de vencido. A página `/catalogo/` (card "Consulta ao
 catálogo", setor Cadastro) é a **consulta em lista**: cola-se ou bipa-se uma
@@ -2410,7 +2433,7 @@ CA**:
 ## 22. Testes automatizados (`tests/`)
 
 `python -m unittest discover -s tests -t .` — stdlib, sem dependência nova,
-~20 s, 64 testes (05/11/2026).
+~20 s, 78 testes (03/12/2026).
 - **`tests/ambiente.py`** monta o app com TODOS os bancos numa pasta
   temporária (troca `BANCO`/`DADOS_DIR` de cada módulo, a `FilaBanco` e o
   `BancoAgente`, as pastas das placas, a do backup e a do certificado) ANTES de
@@ -2451,3 +2474,84 @@ código-fonte**: pedido de relatório avulso nunca mexe em `scripts/`,
 - Cruzar bancos em memória (dict), não com JOIN via ATTACH: o catálogo não
   tem índice em `codigo_interno` e o JOIN com vendas leva ~2 min.
 - Todo relatório diz de quando é o dado (`foto_catalogo()`, último mês de vendas).
+
+---
+
+## 24. Leitura do banco do ERP (`/sistema/erp`)
+
+Pedido do usuário (03/12/2026): parar de exportar relatório à mão e ler direto
+do **SQL Server do RADGe**, só lendo, sem atrapalhar quem usa o ERP. Os bancos
+locais continuam sendo a fonte de quem os consome — muda só quem os alimenta.
+
+- **Servidor:** `192.168.0.252,51433`, banco `ServidorSQL`, SQL Server 2019,
+  login `opcao_leitura` (só `db_datareader`: sem UPDATE nem CREATE, conferido
+  com `HAS_PERMS_BY_NAME`). Config em `dados/erp_sql.json` (modelo em
+  `dados/erp_sql.exemplo.json`) ou variáveis `ERP_SQL_SERVIDOR/_PORTA/_BANCO/
+  _USUARIO/_SENHA` (vencem o arquivo; no serviço, `nssm set SistemaFerramentas
+  AppEnvironmentExtra ...`). O arquivo **não vai** para o git nem para o
+  backup. Sem senha = "não configurado": a tela explica, o resto segue.
+- **`scripts/erp_sql.py`** — a única porta para o banco do ERP. Somente
+  leitura em três camadas independentes: o login, `_validar` (só UM
+  `SELECT`/`WITH`; recusa INSERT/UPDATE/DELETE/EXEC/INTO/`;`... fora de texto
+  entre aspas) e `ApplicationIntent=ReadOnly`. Sessão com `READ UNCOMMITTED`
+  (não segura trava sobre o caixa), `LOCK_TIMEOUT 5000`, `DEADLOCK_PRIORITY
+  LOW`, `APP=SistemaFerramentas`. Uma leitura grande por vez (`_lock`).
+  Driver escolhido sozinho (`DRIVERS`, do 18 ao "SQL Server" do Windows).
+  **Nunca escreva no banco do ERP por aqui** — o sistema não é ERP (seção 1);
+  o que grava no RADGe é o agente (seção 18), pela tela, com uma pessoa
+  autorizando.
+- **`scripts/erp_sync.py`** — o que vem de onde (conferido contra o TXT de
+  30/10 e os PDFs):
+  - **catálogo** ← `Produtos` + `TabelaNCM` + `SubGrupo1/2/3` +
+    `ProdutosCodFor` (fornecedor padrão), ~97 mil produtos em ~10 s. Venda =
+    `Produtos.ValorVendaCaixa` (99,8% igual ao TXT; **não** use
+    `ProdutosTabPreco`, que bate só 80–85%), custo = `PrecoCustoAquisicao`
+    (98%), NCM via `CodNCM` (100%), grupos 95% (o resto mudou depois de 30/10).
+    Barra2–4, UN, nomes dos grupos, CodFor e Descontinuado vão em `extras`.
+    Mesmas regras do TXT (`catalogo.substituir`): sem código/nome não entra,
+    código repetido fica com quem tem preço, transação única, ERP vazio ou
+    fora do ar **mantém** o catálogo anterior.
+  - **vendas** ← `TBL_MYBI_VENDAS_ACRESCIMO_DESCONTO`, a tabela de **BI** do
+    ERP (recalculada ~02:00; não é a do caixa — `ItensOrcamento`, 14 mi de
+    linhas, fica intocada). Filtro `codlocal = 1` (`ERP_VENDAS_LOCAL`) e
+    `TipoVenda = 'VENDA'`: é exatamente o que a Curva ABC soma (out/2026: 98%
+    dos produtos iguais ao centavo; a diferença é venda lançada depois do PDF).
+    O local 1 junta LJ01 e LJ03 (a mesma loja; o código mudou ao longo de
+    2026); o local 2 era a LJ02, sem venda desde mai/2026. Quantidade
+    fracionada (kg) fica — o PDF arredondava. Código de barras =
+    `Produtos.Barra1` (o mesmo do PDF em 7.935 de 7.936). Período do mês
+    corrente = até o último dia com venda no BI (o ritmo dos vencidos conta
+    por dia coberto). Classe ABC pela regra do RADGe, por QUANTIDADE de
+    itens: 20% A, 30% B, 50% C (`FATIA_A/B`; out/2026: 7.929 de 7.931 iguais
+    ao PDF — os "?" do PDF eram linhas ilegíveis). Mês sem venda no BI não
+    vira mês vazio. Depois de
+    gravar, recalcula os ativos da reclassificação.
+  - **nº do fornecedor** ← `Fornecedores.CodFor` pelo CNPJ (`CGC`): só
+    preenche quem tem CNPJ e não tem número, só com UM cadastro no ERP com
+    aquele CNPJ, e **nunca troca** um número já digitado. Em 03/12/2026 os 18
+    fornecedores com CNPJ já tinham número e os 18 batiam com o ERP.
+- **Agendador** (thread daemon, `iniciar_agendador` no `app.py`): catálogo a
+  cada `ERP_SYNC_MINUTOS` (30); vendas e fornecedores 1x/dia depois das 4h
+  (e na subida, se ainda não rodou no dia). Meses: corrente e anterior sempre;
+  os mais antigos desde `ERP_VENDAS_DESDE` (2026-01) só se faltarem. Sem
+  configuração cada volta só pula, e começa sozinha quando a senha aparece.
+- **Situação** em `dados/erp_sync.json` (`saude()`): atrasado = última leitura
+  falhou, catálogo > 3 rodadas sem atualizar ou vendas > 36 h. A faixa
+  "pendente" do menu ganha "Dados do ERP atrasados" só nesse caso (como o
+  backup). Não configurado não é atraso.
+- **Tela `/sistema/erp`** (card "Dados do ERP" no setor Sistema): situação de
+  cada parte, "Atualizar"/"Sincronizar agora" (qualquer usuário: só relê),
+  meses de venda com a origem (tracejado = PDF), "Refazer todos pelo ERP"
+  (**só admin**, `erp.painel_vendas_todas`: substitui os meses de PDF) e
+  "Testar conexão". Endpoints `painel_*`, nunca `api_*`.
+- **Testes** (`tests/test_erp_sync.py`): ERP de mentira que responde pelo texto
+  do SQL; a trava `_validar` roda junto. `ambiente.py` aponta `erp_sql.CONFIG`
+  e `erp_sync.ESTADO` para a pasta temporária, apaga as `ERP_SQL_*` do
+  ambiente e desliga o agendador.
+- **Para conferir com o ERP real**: `tests.ambiente.montar()` + um
+  `erp_sql.json` com a senha dentro de `amb.dados` (o ambiente apaga a
+  `ERP_SQL_SENHA` de propósito) + `erp_sync.sincronizar(...)`. Nunca contra
+  `dados/`.
+- **Consultas pesadas no ERP**: filtre por data (as tabelas de venda têm índice
+  em `Data`), leia de BI quando houver, e nada de varrer `ItensOrcamento`/
+  `NFEItens` em horário de loja.

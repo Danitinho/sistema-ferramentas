@@ -587,10 +587,11 @@
     <div class="modal-body">
       <div style="font-size:13px;color:var(--muted);line-height:1.6;margin-bottom:14px">
         O catálogo é a fonte de informação de produto do sistema: é dele que saem
-        o nome, o custo e a venda quando alguém bipa um código de barras. Envie o
-        TXT do <b>catálogo</b> exportado do ERP — ele precisa ter a coluna
-        <b>ValorVendaCaixa</b> (o preço de venda). A lista nova <b>substitui</b> a
-        anterior por inteiro.
+        o nome, o custo e a venda quando alguém bipa um código de barras. Ele é
+        lido <b>direto do banco do ERP</b> a cada 30 minutos
+        (<a href="/sistema/erp">Dados do ERP</a>). O envio do TXT abaixo é a
+        alternativa para quando o ERP estiver fora: o arquivo precisa ter a coluna
+        <b>ValorVendaCaixa</b> e <b>substitui</b> o catálogo por inteiro.
       </div>
       <div class="cat-status" id="cat-situacao">Carregando…</div>
       <div class="upload-area" onclick="document.getElementById('cat-arquivo').click()">

@@ -1,0 +1,7 @@
+{
+  "servidor": "192.168.0.252",
+  "porta": 51433,
+  "banco": "ServidorSQL",
+  "usuario": "opcao_leitura",
+  "senha": "COLOQUE_A_SENHA_AQUI"
+}

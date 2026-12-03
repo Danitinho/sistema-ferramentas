@@ -1,8 +1,10 @@
 """
 scripts/catalogo.py
 ===================
-Catálogo de produtos — espelho do cadastro do ERP, alimentado por um relatório
-exportado em TXT ("todos os produtos").
+Catálogo de produtos — espelho do cadastro do ERP. Desde 03/12/2026 é
+alimentado DIRETO do banco do ERP (`erp_sync.sincronizar_catalogo`, que chama
+`substituir`) a cada 30 min; o relatório exportado em TXT ("todos os produtos",
+`importar`) ficou como alternativa para quando o banco do ERP estiver fora.
 
 Para que serve: quando alguém bipa um código de barras no controle de vencidos,
 o sistema já sabe o nome do produto, o custo e o preço de venda, em vez de
@@ -419,6 +421,83 @@ def importar(caminho, arquivo=None, usuario=None):
                 + (f" Arquivo sem NCM: mantido o da importação anterior em "
                    f"{ncm_mantidos} produtos." if i_ncm is None else "")),
     }
+
+
+ORIGEM_ERP = "ERP (SQL Server)"     # o `arquivo` da importação lida do banco do ERP
+
+
+def substituir(registros, arquivo=ORIGEM_ERP, usuario=None, obs=None):
+    """Substitui o catálogo inteiro por `registros` já limpos — a porta da
+    sincronização com o banco do ERP (`erp_sync`). Mesmas regras do TXT: sem
+    código ou sem nome não entra; código repetido, vence quem TEM preço de
+    venda (empate: o último); tudo numa transação, e nenhum produto válido
+    mantém o catálogo anterior.
+
+    Cada registro é um dict com as chaves de `_CAMPOS_INSERT` (menos
+    `cb_chave`, calculado aqui); `extras` pode vir como dict."""
+    escolhidos = {}
+    linhas = ignorados = conflitos = 0
+    exemplos = []
+    for r in registros:
+        linhas += 1
+        cb = _SO_DIGITOS.sub("", str(r.get("codigo_barras") or ""))
+        desc = (r.get("descricao") or "").strip()
+        if not cb or not desc:
+            ignorados += 1
+            continue
+        antes = escolhidos.get(cb)
+        if antes is not None:
+            conflitos += 1
+            if antes["descricao"] != desc and len(exemplos) < 5:
+                exemplos.append(f"{cb}: {antes['descricao']} / {desc}")
+            if r.get("venda") is None and antes.get("venda") is not None:
+                continue
+        escolhidos[cb] = {**r, "codigo_barras": cb, "descricao": desc}
+    if not escolhidos:
+        raise ErroPlanilha("Nenhum produto válido veio do ERP — o catálogo anterior "
+                           "foi mantido.")
+
+    def tupla(r):
+        extras = r.get("extras")
+        if isinstance(extras, dict):
+            extras = json.dumps(extras, ensure_ascii=False) if extras else None
+        chave = r["codigo_barras"].lstrip("0") or "0"
+        return tuple(chave if c == "cb_chave" else extras if c == "extras" else r.get(c)
+                     for c in _CAMPOS_INSERT)
+
+    sem_venda = sum(1 for r in escolhidos.values() if r.get("venda") is None)
+    sem_custo = sum(1 for r in escolhidos.values() if r.get("custo") is None)
+    quando = _agora()
+    conn = _conn()
+    conn.isolation_level = None
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute("DELETE FROM produtos")
+        lista = list(escolhidos.values())
+        for i in range(0, len(lista), LOTE):
+            conn.executemany(_SQL_INSERT, [tupla(r) for r in lista[i:i + LOTE]])
+        conn.execute(
+            "INSERT INTO importacoes (quando, usuario, arquivo, linhas, gravados, "
+            "ignorados, conflitos, sem_venda, sem_custo, obs)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (quando, usuario, arquivo, linhas, len(escolhidos), ignorados, conflitos,
+             sem_venda, sem_custo, obs))
+        conn.execute("COMMIT")
+    except Exception:
+        try:
+            conn.execute("ROLLBACK")
+        except sqlite3.Error:
+            pass
+        raise
+    finally:
+        conn.close()
+    return {"ok": True, "arquivo": arquivo, "quando": quando, "quando_fmt": _fmt_dt(quando),
+            "linhas": linhas, "gravados": len(escolhidos), "ignorados": ignorados,
+            "conflitos": conflitos, "conflitos_exemplo": exemplos,
+            "sem_venda": sem_venda, "sem_custo": sem_custo,
+            "msg": (f"{len(escolhidos)} produtos no catálogo — {linhas} lidos do ERP, "
+                    f"{ignorados} sem código de barras ou nome, "
+                    f"{conflitos} códigos repetidos.")}
 
 
 # ── Consulta ──────────────────────────────────────────────────────────────────

@@ -121,6 +121,13 @@
     <span class="pend-sub" id="pend-bkp-sub"></span>
     <span class="pend-ir">Abrir o backup</span>
   </a>
+  <!-- Só aparece quando a leitura do banco do ERP atrasou (seção 24). -->
+  <a class="pend-item" href="/sistema/erp" id="pend-erp" hidden>
+    <span class="pend-rot">Dados do ERP</span>
+    <span class="pend-v txt" id="pend-erp-v" style="color:var(--danger)">atrasados</span>
+    <span class="pend-sub" id="pend-erp-sub"></span>
+    <span class="pend-ir">Ver a leitura do ERP</span>
+  </a>
 </div>
 
 <div class="searchbox">
@@ -224,6 +231,12 @@
 <section class="setor" id="setor-sistema" data-setor>
   <div class="setor-title">Sistema</div>
   <div class="tool-list">
+
+    <a href="/sistema/erp" class="tool-card" data-nome="erp radge sql servidor banco sincronizar catálogo vendas integração dados">
+      <span class="tool-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="7" ry="3"/><path d="M5 5v6c0 1.7 3.1 3 7 3s7-1.3 7-3V5"/><path d="M12 14v7"/><path d="m8.5 17.5 3.5 3.5 3.5-3.5"/></svg></span>
+      <span class="tool-name">Dados do ERP</span>
+      <span class="tool-desc">Catálogo e vendas lidos do RADGe</span>
+    </a>
 
     <a href="/sistema/backup" class="tool-card" data-nome="backup cópia segurança restaurar nuvem google drive">
       <span class="tool-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg></span>
@@ -344,6 +357,20 @@ const fmt = n => Number(n || 0).toLocaleString("pt-BR");
     document.getElementById("pend-bkp-sub").textContent =
       d.motivo_atraso + " · avise o administrador";
     document.getElementById("pend-bkp").hidden = false;
+    const p = document.getElementById("pend");
+    p.style.setProperty("--n", Number(getComputedStyle(p).getPropertyValue("--n")) + 1);
+  } catch (e) { /* sem aviso */ }
+})();
+(async function erpAtrasado() {
+  // Mesma regra do backup: em dia, não configurado ou API fora, fica escondido.
+  try {
+    const r = await fetch("/sistema/erp/api/saude");
+    if (!r.ok) return;
+    const d = await r.json();
+    if (!d.atrasado) return;
+    document.getElementById("pend-erp-sub").textContent =
+      d.motivo_atraso + " · o sistema segue com a última foto";
+    document.getElementById("pend-erp").hidden = false;
     const p = document.getElementById("pend");
     p.style.setProperty("--n", Number(getComputedStyle(p).getPropertyValue("--n")) + 1);
   } catch (e) { /* sem aviso */ }

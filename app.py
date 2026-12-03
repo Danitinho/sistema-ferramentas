@@ -33,6 +33,7 @@ MODULOS = [
     ("scripts.agente_erp_routes", "agente_bp"),
     ("scripts.certificado_routes", "certificado_bp"),  # /certificado (público)
     ("scripts.perdas_routes",     "perdas_bp"),       # /perdas
+    ("scripts.erp_routes",        "erp_bp"),          # /sistema/erp (seção 24)
 ]
 
 MODULOS_COM_FALHA = []
@@ -99,6 +100,14 @@ try:
     backup.iniciar_agendador()
 except Exception as e:  # noqa: BLE001
     print(f"[app] AVISO: agendador de backup não iniciou: {e}")
+
+# Leitura do banco do ERP (catálogo, vendas, nº de fornecedor) — seção 24.
+# Sem configuração ou sem pyodbc, cada volta só pula: nada sai do ar.
+try:
+    from scripts import erp_sync
+    erp_sync.iniciar_agendador()
+except Exception as e:  # noqa: BLE001
+    print(f"[app] AVISO: sincronizacao com o ERP nao iniciou: {e}")
 
 @app.template_filter("num_br")
 def num_br_filter(value, casas=None):

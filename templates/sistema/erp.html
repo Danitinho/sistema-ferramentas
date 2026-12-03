@@ -1,0 +1,179 @@
+{% extends "base.html" %}
+{% block title %}Dados do ERP{% endblock %}
+{% block header_title %}Dados do ERP{% endblock %}
+{% block breadcrumb %}<a href="/">Menu principal</a> · Sistema · Dados do ERP{% endblock %}
+
+{% block header_actions %}
+{% if saude.configurado %}
+<button class="btn btn-primary btn-sm" id="btn-tudo" onclick="sincronizar([], this)">Sincronizar agora</button>
+{% endif %}
+{% endblock %}
+
+{% block extra_head %}
+<style>
+  .erp-linha { display: grid; grid-template-columns: 1fr auto; gap: 6px 16px;
+    padding: 15px 18px; border-top: 1px solid var(--line); align-items: start; }
+  .erp-linha:first-of-type { border-top: 0; }
+  .erp-nome { font-weight: 600; font-size: 15px; display: flex; gap: 10px; align-items: center;
+    flex-wrap: wrap; }
+  .erp-de { font-size: 13px; color: var(--muted); margin-top: 3px; line-height: 1.5; }
+  .erp-msg { font-size: 13.5px; color: var(--ink-2); margin-top: 6px; line-height: 1.5; }
+  .erp-msg.falha { color: var(--danger); }
+  .erp-acao { display: flex; gap: 8px; }
+  .cfg { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px;
+    font-size: 14px; padding: 15px 18px; }
+  .cfg dt { color: var(--muted); }
+  .cfg dd { margin: 0; }
+  .meses { display: flex; flex-wrap: wrap; gap: 6px; padding: 14px 18px 16px; }
+  .mes { font-size: 13px; padding: 3px 9px; border-radius: var(--radius-sm);
+    border: 1px solid var(--line-2); background: var(--surface); }
+  .mes.pdf { border-style: dashed; color: var(--muted); }
+  .passo { font-size: 14px; line-height: 1.65; padding: 15px 18px; }
+  .passo code { font-family: var(--mono); font-size: 13px; background: var(--surface-2);
+    padding: 1px 5px; border-radius: var(--radius-sm); }
+  @media (max-width: 600px) {
+    .erp-linha { grid-template-columns: 1fr; }
+    .card-head .hint { display: none; }
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+{% set P = saude.partes %}
+{% set c = saude.config %}
+
+{% if not saude.configurado %}
+<div class="card card-flush">
+  <div class="card-head"><span class="ttl">Conexão com o ERP não configurada</span></div>
+  <div class="passo">
+    {{ saude.motivo }}<br><br>
+    Enquanto isso o sistema segue com o último catálogo e as últimas vendas que
+    já estão nos bancos locais (e o TXT / PDF continuam funcionando).<br><br>
+    Para ligar, crie o arquivo <code>dados/erp_sql.json</code> no PC do servidor:
+    <pre class="num" style="margin:8px 0;white-space:pre-wrap">{"servidor": "{{ c.servidor }}", "porta": {{ c.porta }}, "banco": "{{ c.banco }}",
+ "usuario": "{{ c.usuario }}", "senha": "…"}</pre>
+    O arquivo não vai para o git nem para o backup. A sincronização começa
+    sozinha em até {{ saude.intervalo_min }} minutos, sem reiniciar o serviço.
+  </div>
+</div>
+{% elif saude.atrasado %}
+<div class="alertx" style="border-color:var(--danger);color:var(--danger)">
+  <span><b>Leitura do ERP atrasada:</b> {{ saude.motivo_atraso }}. Use “Sincronizar agora”;
+  se falhar de novo, confira se o servidor do ERP está ligado e na rede.</span>
+</div>
+{% endif %}
+
+<div class="card card-flush">
+  <div class="card-head">
+    <span class="ttl">O que vem do ERP</span>
+    <span class="hint">somente leitura — o sistema nunca grava no banco do ERP</span>
+  </div>
+
+  {% for parte, nome, de, quando in [
+      ("catalogo", "Catálogo de produtos", "Nome, código de barras, custo, venda, NCM e classificação (CodGrp) de todo o cadastro.", "a cada " ~ saude.intervalo_min ~ " minutos"),
+      ("vendas", "Vendas por produto (mês a mês)", "A mesma conta da Curva ABC (local " ~ saude.vendas_local ~ ", só venda), da tabela de BI do ERP.", "1 vez por dia, depois das " ~ saude.hora_vendas ~ "h"),
+      ("fornecedores", "Nº do fornecedor no RADGe", "Preenche o número de quem tem CNPJ e ainda não tem número. Nunca troca um número já digitado.", "1 vez por dia, junto com as vendas")] %}
+  {% set e = P[parte] %}
+  <div class="erp-linha" id="linha-{{ parte }}">
+    <div>
+      <div class="erp-nome">{{ nome }}
+        {% if e.tentativa %}
+          {% if e.ok %}<span class="pill p-quitado">Em dia</span>
+          {% else %}<span class="pill p-aberto">Falhou</span>{% endif %}
+        {% else %}<span class="pill p-parcial">Ainda não lido</span>{% endif %}
+      </div>
+      <div class="erp-de">{{ de }} Atualiza {{ quando }}.</div>
+      <div class="erp-de">Última leitura boa: <span class="num">{{ e.ultimo_ok_fmt or "—" }}</span>
+        {% if e.segundos is defined %} · levou {{ e.segundos | num_br }} s{% endif %}</div>
+      {% if e.msg %}<div class="erp-msg {{ '' if e.ok else 'falha' }}">{{ e.msg }}</div>{% endif %}
+    </div>
+    {% if saude.configurado %}
+    <div class="erp-acao">
+      <button class="btn btn-secondary btn-sm" onclick="sincronizar(['{{ parte }}'], this)">Atualizar</button>
+    </div>
+    {% endif %}
+  </div>
+  {% endfor %}
+</div>
+
+<div class="card card-flush">
+  <div class="card-head">
+    <span class="ttl">Meses de venda no sistema</span>
+    <span class="hint">contorno tracejado = veio de PDF da Curva ABC</span>
+    {% if saude.configurado and perm.admin %}
+    <span class="acts"><button class="btn btn-secondary btn-sm" onclick="refazerTodos(this)">Refazer todos pelo ERP</button></span>
+    {% endif %}
+  </div>
+  <div class="meses">
+    {% for mes in meses | sort %}
+      <span class="mes num {{ '' if meses[mes] == origem_erp else 'pdf' }}"
+            title="{{ meses[mes] }}">{{ rotulo_mes(mes) }}</span>
+    {% else %}
+      <span class="erp-de">Nenhum mês ainda.</span>
+    {% endfor %}
+  </div>
+</div>
+
+<div class="card card-flush">
+  <div class="card-head">
+    <span class="ttl">Conexão</span>
+    {% if saude.configurado %}
+    <span class="acts"><button class="btn btn-secondary btn-sm" onclick="testar(this)">Testar conexão</button></span>
+    {% endif %}
+  </div>
+  <dl class="cfg">
+    <dt>Servidor</dt><dd class="num">{{ c.servidor }},{{ c.porta }}</dd>
+    <dt>Banco</dt><dd class="num">{{ c.banco }}</dd>
+    <dt>Usuário</dt><dd><span class="num">{{ c.usuario }}</span> (somente leitura)</dd>
+    <dt>Senha</dt><dd>{{ "configurada" if c.tem_senha else "não configurada" }}</dd>
+    <dt>Catálogo local</dt><dd>{{ "{:,}".format(catalogo.total).replace(",", ".") }} produtos
+      · foto de {{ catalogo.ultima.quando_fmt if catalogo.ultima else "—" }}
+      {% if catalogo.ultima %}({{ catalogo.ultima.arquivo }}){% endif %}</dd>
+  </dl>
+  <div class="result-box" id="msg" style="margin:0 18px 16px">
+    <div id="msg-txt" style="font-size:14px;line-height:1.55"></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+function mostrar(ok, txt) {
+  const box = document.getElementById("msg");
+  box.classList.add("show");
+  box.classList.toggle("error", !ok);
+  document.getElementById("msg-txt").textContent = txt;
+  box.scrollIntoView({ block: "nearest", behavior: "smooth" });
+}
+
+async function chamar(url, corpo, btn, rotulo) {
+  const antes = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = rotulo;
+  try {
+    const r = await postJSON(url, corpo);
+    mostrar(!!r.ok, r.msg || (r.ok ? "Feito." : "Falhou."));
+    if (r.ok && r.saude) setTimeout(() => location.reload(), 1200);
+  } catch (e) {
+    mostrar(false, "Falha ao falar com o servidor: " + e);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = antes;
+  }
+}
+
+function sincronizar(partes, btn) {
+  chamar("/sistema/erp/api/sincronizar", { partes }, btn, "Lendo do ERP…");
+}
+
+function refazerTodos(btn) {
+  if (!confirm("Refazer TODOS os meses de venda pelo ERP? Os meses que vieram de PDF " +
+               "serão substituídos pelos números do ERP.")) return;
+  chamar("/sistema/erp/api/vendas/todas", {}, btn, "Lendo do ERP…");
+}
+
+function testar(btn) {
+  chamar("/sistema/erp/api/testar", {}, btn, "Testando…");
+}
+</script>
+{% endblock %}

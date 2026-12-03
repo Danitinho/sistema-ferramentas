@@ -58,6 +58,13 @@ class Ambiente:
         backup.DADOS_DIR = self.dados
         backup.BACKUP_DIR = os.path.join(self.tmp, "backups")
         backup.iniciar_agendador = lambda *a, **k: None
+        # leitura do ERP: nada de conexão real, de senha real nem de agendador
+        from scripts import erp_sql, erp_sync
+        erp_sql.CONFIG = self.caminho("erp_sql.json")
+        erp_sync.ESTADO = self.caminho("erp_sync.json")
+        erp_sync.iniciar_agendador = lambda *a, **k: None
+        for var in ("SERVIDOR", "PORTA", "BANCO", "USUARIO", "SENHA", "DRIVER"):
+            os.environ.pop(f"ERP_SQL_{var}", None)
         certificado.DIR_TLS = os.path.join(self.dados, "tls")
         for attr, arq in (("CA_CRT", "ca.crt"), ("CA_KEY", "ca.key"),
                           ("SRV_CRT", "servidor.crt"), ("SRV_KEY", "servidor.key")):

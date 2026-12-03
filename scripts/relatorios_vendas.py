@@ -37,7 +37,9 @@ from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from openpyxl.utils import get_column_letter
 
-from scripts import curva_abc
+# `curva_abc` (pdfplumber) é importado só em `processar_entrada`: desde
+# 03/12/2026 as vendas vêm do banco do ERP (`erp_sync`), e o PDF ficou como
+# alternativa — a sincronização não pode cair por falta do leitor de PDF.
 
 # ── Caminhos ─────────────────────────────────────────────────────────────────
 BASE_DIR      = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -168,6 +170,28 @@ def _gravar_no_banco(conn, mes: str, dados: dict, arquivo: str):
     conn.commit()
 
 
+def gravar_mes(mes: str, dados: dict, arquivo: str):
+    """Grava um mês inteiro (substitui o que havia) — a porta da sincronização
+    com o ERP. `dados` tem o formato do `curva_abc.extrair_dados`: periodo,
+    loja, total_geral e produtos (Intervalo, Código, Código de Barras,
+    Descrição, Qtd, Valor Total, Perc %, Classe)."""
+    conn = _conn()
+    try:
+        _gravar_no_banco(conn, mes, dados, arquivo)
+    finally:
+        conn.close()
+
+
+def meses_gravados() -> dict:
+    """{mes: arquivo de origem} — para a sincronização saber o que falta."""
+    conn = _conn()
+    try:
+        return {r["mes"]: r["arquivo"] for r in conn.execute(
+            "SELECT mes, arquivo FROM relatorios")}
+    finally:
+        conn.close()
+
+
 # ── Processamento da pasta de entrada ────────────────────────────────────────
 def processar_entrada() -> dict:
     """
@@ -177,6 +201,7 @@ def processar_entrada() -> dict:
 
     Retorna um relatório do que aconteceu.
     """
+    from scripts import curva_abc
     _garantir_pastas()
     pdfs = sorted(
         f for f in os.listdir(DIR_ENTRADA)

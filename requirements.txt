@@ -18,3 +18,4 @@ pillow==12.3.0       # geração de imagens das placas de oferta
 pdfplumber==0.11.10  # extração dos relatórios Curva ABC (PDF)
 openpyxl==3.1.5      # planilhas Excel (débitos, relatórios, perdas)
 reportlab==5.0.1     # relatórios em PDF (documento de apresentação)
+pyodbc==5.2.0        # leitura do banco do ERP (SQL Server) — scripts/erp_sql.py; sem ele o resto segue
