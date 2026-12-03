@@ -2522,11 +2522,14 @@ locais continuam sendo a fonte de quem os consome — muda só quem os alimenta.
     fora do ar **mantém** o catálogo anterior.
   - **vendas** ← `TBL_MYBI_VENDAS_ACRESCIMO_DESCONTO`, a tabela de **BI** do
     ERP (recalculada ~02:00; não é a do caixa — `ItensOrcamento`, 14 mi de
-    linhas, fica intocada). Filtro `codlocal = 1` (`ERP_VENDAS_LOCAL`) e
+    linhas, fica intocada). Filtro **lojas 1 e 3** (`CodLoja IN (1, 3)`,
+    `ERP_VENDAS_LOJAS`) e
     `TipoVenda = 'VENDA'`: é exatamente o que a Curva ABC soma (out/2026: 98%
     dos produtos iguais ao centavo; a diferença é venda lançada depois do PDF).
-    O local 1 junta LJ01 e LJ03 (a mesma loja; o código mudou ao longo de
-    2026); o local 2 era a LJ02, sem venda desde mai/2026. Quantidade
+    Hoje só a LJ03 vende; a LJ01 fica no filtro pelos meses antigos (até
+    jul/2026 a venda estava nela). A **LJ02 fica de fora** por decisão do
+    usuário (03/12/2026; ~R$ 400 mil/mês até abril, nada desde junho) — os
+    PDFs também não a somavam. Quantidade
     fracionada (kg) fica — o PDF arredondava. Código de barras =
     `Produtos.Barra1` (o mesmo do PDF em 7.935 de 7.936). Período do mês
     corrente = até o último dia com venda no BI (o ritmo dos vencidos conta

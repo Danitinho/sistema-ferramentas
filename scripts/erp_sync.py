@@ -27,9 +27,12 @@ O que vem de onde (conferido contra o TXT de 30/10 e os PDFs, 03/12/2026):
     `Produtos.PrecoCustoAquisicao` (98% igual ao TXT), NCM 100%.
   • vendas ← `TBL_MYBI_VENDAS_ACRESCIMO_DESCONTO`, a tabela de BI do ERP
     (recalculada toda madrugada, ~02:00 — não é a tabela do caixa). Filtro
-    `codlocal = 1` e `TipoVenda = 'VENDA'`: é o que a Curva ABC soma (out/2026:
+    LOJAS 1 e 3 (`CodLoja IN (1, 3)`) e `TipoVenda = 'VENDA'`: é o que a Curva
+    ABC soma (out/2026:
     98% dos produtos com o mesmo valor ao centavo; o resto é venda lançada
-    depois de o PDF ser tirado). O local 2 era a LJ02, que fechou em mai/2026.
+    depois de o PDF ser tirado). Hoje só a LJ03 vende; a LJ01 fica no filtro
+    para os meses antigos (até jul/2026 a venda estava nela). A LJ02 fica de
+    FORA por decisão do usuário (03/12/2026) — os PDFs também não a somavam.
     A quantidade vem fracionada (kg), mais exata que a do PDF.
   • fornecedores ← `Fornecedores.CodFor` preenche o `numero` (código no RADGe)
     de quem tem CNPJ e ainda não tem número. Nunca sobrescreve.
@@ -59,7 +62,11 @@ ESTADO    = os.path.join(DADOS_DIR, "erp_sync.json")
 INTERVALO_MIN = int(os.environ.get("ERP_SYNC_MINUTOS", "30"))
 HORA_VENDAS   = 4            # depois da recarga do BI do ERP (~02:00)
 VENDAS_DESDE  = os.environ.get("ERP_VENDAS_DESDE", "2026-01")
-VENDAS_LOCAL  = int(os.environ.get("ERP_VENDAS_LOCAL", "1"))
+# Lojas cuja venda entra (CodLoja no ERP). Decisão do usuário (03/12/2026):
+# 1 e 3, nunca a 2. Hoje só a 3 funciona; a 1 fica pelos meses antigos.
+VENDAS_LOJAS  = tuple(int(x) for x in
+                      os.environ.get("ERP_VENDAS_LOJAS", "1,3").split(",") if x.strip())
+_EM_LOJAS = f"v.CodLoja IN ({','.join('?' * len(VENDAS_LOJAS))})"
 ORIGEM_VENDAS = "ERP (SQL Server)"
 FATIA_A, FATIA_B = 0.20, 0.30   # Curva ABC por quantidade de itens (regra do RADGe)
 
@@ -90,19 +97,19 @@ OUTER APPLY (SELECT TOP 1 c.CodFor FROM ProdutosCodFor c
                       c.Atualizacao DESC) f
 """
 
-SQL_VENDAS_MES = """
+SQL_VENDAS_MES = f"""
 SELECT a.CodProd, a.qtd, a.valor, a.descricao, p.Barra1
 FROM (SELECT v.CodProd, SUM(v.Qtde) AS qtd, SUM(v.TotalLiquido) AS valor,
              MAX(v.Descricao) AS descricao
       FROM TBL_MYBI_VENDAS_ACRESCIMO_DESCONTO v
-      WHERE v.Data >= ? AND v.Data < ? AND v.codlocal = ? AND v.TipoVenda = 'VENDA'
+      WHERE v.Data >= ? AND v.Data < ? AND {_EM_LOJAS} AND v.TipoVenda = 'VENDA'
       GROUP BY v.CodProd) a
 LEFT JOIN Produtos p ON p.CodProd = a.CodProd
 """
 
-SQL_VENDAS_ULTIMO_DIA = """
+SQL_VENDAS_ULTIMO_DIA = f"""
 SELECT TOP 1 v.Data, v.Empresa FROM TBL_MYBI_VENDAS_ACRESCIMO_DESCONTO v
-WHERE v.Data >= ? AND v.Data < ? AND v.codlocal = ?
+WHERE v.Data >= ? AND v.Data < ? AND {_EM_LOJAS} AND v.TipoVenda = 'VENDA'
 ORDER BY v.Data DESC
 """
 
@@ -327,11 +334,11 @@ def sincronizar_vendas(meses=None, todos=False, usuario=None, hoje=None):
         try:
             for mes in lista:
                 ini, fim = _limites_mes(mes)
-                linhas = erp_sql.ler(SQL_VENDAS_MES, (ini, fim, VENDAS_LOCAL), conn=conn)
+                linhas = erp_sql.ler(SQL_VENDAS_MES, (ini, fim, *VENDAS_LOJAS), conn=conn)
                 if not linhas:
                     vazios.append(mes)      # mês sem venda no BI: não grava vazio
                     continue
-                ult = erp_sql.ler(SQL_VENDAS_ULTIMO_DIA, (ini, fim, VENDAS_LOCAL), conn=conn)
+                ult = erp_sql.ler(SQL_VENDAS_ULTIMO_DIA, (ini, fim, *VENDAS_LOJAS), conn=conn)
                 ultimo = ult[0]["Data"].date() if ult and ult[0]["Data"] else None
                 loja = (ult[0]["Empresa"] or "").strip() if ult else ""
                 dados = montar_mes(mes, linhas, ultimo, loja, dia)
@@ -453,7 +460,7 @@ def saude(agora=None):
         partes[p] = e
     out = {"configurado": erp_sql.configurado(), "config": erp_sql.configuracao(),
            "intervalo_min": INTERVALO_MIN, "hora_vendas": HORA_VENDAS,
-           "vendas_local": VENDAS_LOCAL, "vendas_desde": VENDAS_DESDE,
+           "vendas_lojas": " e ".join(str(n) for n in VENDAS_LOJAS), "vendas_desde": VENDAS_DESDE,
            "partes": partes, "atrasado": False, "motivo_atraso": ""}
     if not out["configurado"]:
         out["motivo"] = _motivo_nao_configurado()

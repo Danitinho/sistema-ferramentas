@@ -251,7 +251,8 @@ class TestVendas(_ComERPFalso):
             conn.close()
         self.assertEqual(per, ("01/04/2025 a 10/04/2025", "LOJA TESTE", 30.0))
         # os parâmetros do filtro de loja/tipo vão para o servidor, não ficam no texto
-        self.assertTrue(any("v.codlocal = ?" in s for s in self.erp.consultas))
+        self.assertTrue(any("v.CodLoja IN (?,?)" in s for s in self.erp.consultas))
+        self.assertEqual(self.sync.VENDAS_LOJAS, (1, 3))     # a loja 2 nunca entra
 
 
 class TestFornecedores(_ComERPFalso):
