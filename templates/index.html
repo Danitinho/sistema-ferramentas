@@ -114,6 +114,13 @@
     <span class="pend-ir">Abrir o painel do agente</span>
   </a>
   {% endif %}
+  <!-- Só aparece com nota do ERP esperando conferência em Débitos. -->
+  <a class="pend-item" href="/debitos/erp" id="pend-notas" hidden>
+    <span class="pend-rot">Notas do ERP para Débitos</span>
+    <span class="pend-v" id="pend-notas-v">—</span>
+    <span class="pend-sub" id="pend-notas-sub">vencidos e bonificações para conferir</span>
+    <span class="pend-ir">Conferir as notas</span>
+  </a>
   <!-- Só aparece quando o backup está atrasado: em dia, não é pendência. -->
   <a class="pend-item" href="/sistema/backup" id="pend-bkp" hidden>
     <span class="pend-rot">Backup</span>
@@ -375,6 +382,22 @@ const fmt = n => Number(n || 0).toLocaleString("pt-BR");
   }
 })();
 
+(async function notasErp() {
+  // Nota de vencido ou bonificação fechada no ERP esperando alguém registrar
+  // ou ignorar (Débitos). Sem nota, o item fica escondido.
+  try {
+    const r = await fetch("/debitos/erp/resumo");
+    if (!r.ok) return;
+    const d = await r.json();
+    if (!d.n) return;
+    document.getElementById("pend-notas-v").textContent = fmt(d.n);
+    document.getElementById("pend-notas-sub").textContent =
+      Number(d.total).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) + " em vencidos e bonificações";
+    document.getElementById("pend-notas").hidden = false;
+    const p = document.getElementById("pend");
+    p.style.setProperty("--n", Number(getComputedStyle(p).getPropertyValue("--n")) + 1);
+  } catch (e) { /* sem aviso */ }
+})();
 (async function backupAtrasado() {
   // Em dia (ou API fora do ar), o item fica escondido: o menu não grita à toa.
   try {

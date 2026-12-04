@@ -1,0 +1,21 @@
+{# Aviso das notas do ERP esperando conferência (debitos_erp.py). Recebe
+   `erp_pend` ({n, total}) e, na página da empresa, `cnpj_aviso`. Some quando
+   não há nada — não é um lembrete permanente. #}
+{% if erp_pend and erp_pend.n %}
+<style>
+  .aviso-erp { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 16px;
+    padding: 12px 18px; background: var(--accent-soft); border: 1px solid var(--line);
+    border-radius: var(--radius);
+    text-decoration: none; color: var(--ink-2); font-size: 14px; transition: background .12s; }
+  .aviso-erp:hover { border-color: var(--accent); }
+  .aviso-erp b { color: var(--ink); font-weight: 500; }
+  .aviso-erp-n { font-size: 22px; font-weight: 500; color: var(--ink); line-height: 1; }
+  .aviso-erp-ir { margin-left: auto; color: var(--accent); font-weight: 500; }
+</style>
+<a class="aviso-erp full" href="/debitos/erp{% if cnpj_aviso %}?cnpj={{ cnpj_aviso | urlencode }}{% endif %}">
+  <span class="aviso-erp-n num">{{ erp_pend.n }}</span>
+  <span><b>{{ "nota" if erp_pend.n == 1 else "notas" }} do ERP para conferir</b> ·
+    vencidos e bonificações fechados no ERP, <span class="num">{{ erp_pend.total | brl }}</span></span>
+  <span class="aviso-erp-ir">Conferir</span>
+</a>
+{% endif %}

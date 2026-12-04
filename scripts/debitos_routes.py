@@ -18,11 +18,21 @@ def _usuario():
     return session.get("usuario")
 
 
+def _erp_pendentes(cnpj=None):
+    """Quantas notas do ERP esperam conferência (o aviso das páginas)."""
+    try:
+        from scripts import debitos_erp
+        return debitos_erp.contar_pendentes(cnpj)
+    except Exception:  # noqa: BLE001 — o aviso não pode derrubar a página
+        return {"n": 0, "total": 0}
+
+
 # ── Páginas ───────────────────────────────────────────────────────────────────
 
 @debitos_bp.route("/")
 def index():
-    return render_template("debitos/debitos_index.html", empresas=db.resumo_empresas())
+    return render_template("debitos/debitos_index.html", empresas=db.resumo_empresas(),
+                           erp_pend=_erp_pendentes())
 
 
 @debitos_bp.route("/empresa/<path:cnpj>")   # path: o CNPJ contém '/'
@@ -44,6 +54,7 @@ def empresa(cnpj):
         mes_atual=mes,
         vendedores=db.vendedores_empresa(cnpj),
         vendedor_atual=vend,
+        erp_pend=_erp_pendentes(cnpj),
     )
 
 
@@ -240,3 +251,91 @@ def api_desalocar():
     d = request.get_json() or {}
     ok, msg = db.desalocar(d.get("alocacao_id", ""), usuario=_usuario())
     return jsonify({"ok": ok, "msg": msg})
+
+
+# ── Notas do ERP para conferir (debitos_erp.py) ──────────────────────────────
+# Endpoints `erp_*`, nunca `api_*` (regra da seção 26). A data de corte é só
+# do admin (ENDPOINTS_ADMIN); registrar e ignorar, quem usa Débitos.
+
+def _situacao_erp():
+    """Como está a procura no ERP, para a página dizer de quando é a foto."""
+    try:
+        from scripts import erp_sync
+        s = erp_sync.saude()
+        return {"configurado": s["configurado"], "motivo": s.get("motivo", ""),
+                **{k: s["partes"].get("notas_debitos", {}).get(k)
+                   for k in ("ok", "msg", "ultimo_ok_fmt", "tentativa_fmt")}}
+    except Exception as e:  # noqa: BLE001 — sem ERP a fila continua legível
+        return {"configurado": False, "motivo": str(e)}
+
+
+@debitos_bp.route("/erp")
+def erp():
+    from scripts import debitos_erp
+    return render_template(
+        "debitos/debitos_erp.html",
+        notas=debitos_erp.pendentes(request.args.get("cnpj") or None),
+        ignoradas=debitos_erp.ignoradas(),
+        fora=debitos_erp.vencidos_fora(),
+        corte=debitos_erp.data_corte(),
+        situacao=_situacao_erp(),
+        filtro=db.buscar_empresa(request.args.get("cnpj")) if request.args.get("cnpj") else None,
+    )
+
+
+@debitos_bp.route("/erp/registrar", methods=["POST"])
+def erp_registrar():
+    """{itens: [{id, mes?, vendedor?}]} — um ou vários (o "Registrar todos")."""
+    from scripts import debitos_erp
+    d = request.get_json(silent=True) or {}
+    itens = d.get("itens") or ([d] if d.get("id") else [])
+    if not itens:
+        return jsonify({"ok": False, "erro": "Nenhuma nota escolhida."}), 400
+    feitos, erros = [], []
+    for it in itens:
+        ok, msg = debitos_erp.registrar(it.get("id"), usuario=_usuario(),
+                                        mes=it.get("mes"), vendedor=it.get("vendedor"))
+        (feitos if ok else erros).append({"id": it.get("id"), "msg": msg})
+    return jsonify({"ok": not erros, "feitos": feitos, "erros": erros,
+                    "msg": " ".join(x["msg"] for x in feitos + erros)})
+
+
+@debitos_bp.route("/erp/ignorar", methods=["POST"])
+def erp_ignorar():
+    from scripts import debitos_erp
+    d = request.get_json(silent=True) or {}
+    ok, msg = debitos_erp.ignorar(d.get("id"), usuario=_usuario(), motivo=d.get("motivo", ""))
+    return jsonify({"ok": ok, "msg": msg, **({} if ok else {"erro": msg})}), (200 if ok else 400)
+
+
+@debitos_bp.route("/erp/voltar", methods=["POST"])
+def erp_voltar():
+    from scripts import debitos_erp
+    d = request.get_json(silent=True) or {}
+    ok, msg = debitos_erp.voltar_para_conferir(d.get("id"), usuario=_usuario())
+    return jsonify({"ok": ok, "msg": msg, **({} if ok else {"erro": msg})}), (200 if ok else 400)
+
+
+@debitos_bp.route("/erp/resumo")
+def erp_resumo():
+    """Para a faixa "pendente" do menu."""
+    return jsonify({"ok": True, **_erp_pendentes()})
+
+
+@debitos_bp.route("/erp/procurar", methods=["POST"])
+def erp_procurar():
+    """Procura agora (sem esperar a volta de meia hora do agendador)."""
+    from scripts import erp_sync
+    res = erp_sync.sincronizar(["notas_debitos"], usuario=_usuario())
+    return jsonify({"ok": res.get("ok", False), "msg": res.get("msg", "")})
+
+
+@debitos_bp.route("/erp/corte", methods=["POST"])
+def erp_corte():
+    from scripts import debitos_erp, erp_sync
+    d = request.get_json(silent=True) or {}
+    ok, msg = debitos_erp.definir_corte(d.get("data", ""), usuario=_usuario())
+    if not ok:
+        return jsonify({"ok": False, "erro": msg, "msg": msg}), 400
+    res = erp_sync.sincronizar(["notas_debitos"], usuario=_usuario())
+    return jsonify({"ok": True, "msg": msg + " " + res.get("msg", "")})

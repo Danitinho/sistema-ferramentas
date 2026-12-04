@@ -45,6 +45,8 @@ ENDPOINTS_ADMIN = {
     # a estrutura merceológica: incluir/excluir/dividir manda produtos de volta
     # para a reclassificação
     "estrutura.painel_aplicar", "estrutura.painel_confirmar_erp",
+    # data de corte das notas do ERP em Débitos: decide o que é procurado
+    "debitos.erp_corte",
 }
 # Módulos inteiros só do admin (página e APIs).
 # painel_vendas: mostra o faturamento, a margem e a venda por operador.

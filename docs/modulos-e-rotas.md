@@ -118,6 +118,49 @@ pré-preenchidos).
 > "i"). É um typo que o frontend já consome — **não "corrija" sem atualizar o
 > JS correspondente**, senão quebra.
 
+**Notas do ERP para conferir** (`scripts/debitos_erp.py` + `/debitos/erp`,
+04/12/2026). O sistema acha no banco do ERP as notas de vencido e de
+bonificação das empresas de Débitos; **nada entra sozinho** (decisão do
+usuário): a pessoa registra ou ignora cada uma.
+- **O que conta** (conferido no ERP real): vencido = entrada **tipo 3
+  fechada** (`FECHADO = 2`; 1 = aberta) com valor — o nº digitado no débito é
+  o nº da nota (= `Cod_Entrada`); bonificação = **1910/2910 fechada** com
+  valor, nº = NF do fornecedor. Zerada fica de fora (há tipo 3 fechada sem
+  item, 05/11). Nota de perda (fornecedor **3100**, a loja) nunca entra. Só
+  empresas cadastradas em Débitos, casadas pelo CNPJ (dígitos).
+- **Data de corte** (`config.erp_corte` do `debitos.db`, **só admin**,
+  `debitos.erp_corte` em `ENDPOINTS_ADMIN`): sem ela nada é procurado. Mudar
+  não mexe no que já foi registrado/ignorado.
+- **Fila** = tabela `erp_notas` (PK loja + `Cod_Entrada`): `pendente`,
+  `registrada` (com `registro_tipo`/`registro_id`) ou `ignorada` (com motivo).
+  É um reflexo do ERP: pendente que não vem mais na leitura (reaberta,
+  zerada, antes do corte novo) é apagada; nota com o mesmo nº já digitada à
+  mão entra/vira `registrada` sozinha ("já digitada à mão"); registro excluído
+  em Débitos faz a nota voltar a pendente.
+- **Sugestões**: mês do débito = o escrito na observação (DCPOA: "FRANCAL
+  SETEMBRO/2026", "REF. JUNHO DE 2026", "11/2026"), senão o mês da entrada
+  (`mes_sugerido`); vendedor = o da empresa cujo nome aparece no DCPOA
+  ("FABIOLA SETEMBRO/2026"). A bonificação não diz o vendedor no ERP: na
+  empresa com vendedores, a tela exige escolher (ou "Sem vendedor").
+- **"Parece já registrada"**: débito/bonificação da empresa com o **mesmo
+  valor e outro nº** que nenhuma nota explica (caso real: bonificação LP
+  742526 digitada para a NF 742426). Só avisa; a pessoa ignora.
+- **Registrar**: vencido → `adicionar_debito_vencimento` (período = mês
+  escolhido, obs "Do ERP: nota N de DD/MM/AAAA · DCPOA"); bonificação →
+  `adicionar_pagamento` + `alocar_automatico` (abate o mais antigo do mesmo
+  vendedor; sobra = crédito). "Registrar os N vencidos sem aviso" faz o lote.
+- **"Vencidos de empresas que não estão em Débitos"** (`config.erp_vencidos_fora`,
+  da última procura): provável débito esquecido; "Cadastrar em Débitos" abre o
+  modal de empresa já preenchido (`/debitos/?nova_cnpj=&nova_razao=`).
+- Aviso nas páginas de Débitos (`_aviso_erp.html`) e item na faixa "pendente"
+  do menu (`/debitos/erp/resumo`), só quando há nota. Endpoints `erp_*`.
+- **"Mais antigo" no `alocar_automatico` = o PERÍODO do débito** (desde
+  04/12/2026; a data de digitação só desempata). Antes era a digitação, e um
+  débito de agosto trazido do ERP em dezembro seria quitado depois dos de
+  novembro. Vale também para o botão "Aplicar".
+- Conferido com o ERP real numa cópia isolada (corte 01/06/2026): 80 notas, 48
+  já digitadas reconhecidas, 32 para conferir. Testes em `tests/test_debitos_erp.py`.
+
 **Relatório do fechamento** (`scripts/debitos_relatorio.py` + `GET /debitos/relatorio`
 e `/relatorio/excel`): fecha o mês juntando os débitos do mês **e os do mês anterior**
 — as notas de junho são pagas ao longo de julho. Só leitura, nenhuma tabela nova.

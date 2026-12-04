@@ -89,6 +89,7 @@
 
 {% block content %}
 
+{% set cnpj_aviso = emp.cnpj %}{% include "debitos/_aviso_erp.html" %}
 <div class="emp-cnpj num full">CNPJ {{ emp.cnpj }}{% if vendedor_atual %} · vendedor {{ 'sem vendedor' if vendedor_atual == 'sem' else vendedor_atual }}{% endif %}</div>
 
 {# Os três números. "Abatido" segue a regra de competência do relatório do

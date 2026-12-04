@@ -1,0 +1,404 @@
+{% extends "base.html" %}
+{% block title %}Notas do ERP para conferir{% endblock %}
+{% block header_title %}Notas do ERP para conferir{% endblock %}
+{% block breadcrumb %}<a href="/">Menu principal</a> · Financeiro · <a href="/debitos/">Débitos e bonificações</a>{% if filtro %} · <a href="/debitos/empresa/{{ filtro.cnpj }}">{{ filtro.razao_social }}</a>{% endif %}{% endblock %}
+
+{% block header_actions %}
+{% if corte and situacao.configurado %}
+<button class="btn btn-secondary btn-sm" id="btn-procurar" onclick="procurar()">Procurar agora</button>
+{% endif %}
+{% endblock %}
+
+{% block extra_head %}
+<style>
+  .situ { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; font-size: 14px;
+    color: var(--ink-2); background: var(--surface); border: 1px solid var(--line);
+    border-radius: var(--radius); padding: 12px 18px; margin-bottom: 16px; }
+  .situ b { color: var(--ink); font-weight: 500; }
+  .situ .falha { color: var(--danger); }
+  .situ .lnk { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer;
+    font: inherit; font-weight: 500; }
+  .corte-form { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .corte-form[hidden] { display: none; }
+  .corte-form input { width: 160px; }
+  .corte-form .btn { width: auto; margin-top: 0; }
+
+  .emp-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .emp-head .ttl a { color: var(--ink); font-weight: 600; font-size: 15px; text-decoration: none; }
+  .emp-head .ttl a:hover { color: var(--accent); }
+  .emp-head .tot { margin-left: auto; font-size: 13.5px; color: var(--muted); }
+
+  .nota { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px 18px;
+    padding: 14px 18px; border-bottom: 1px solid var(--line); }
+  .nota:last-child { border-bottom: 0; }
+  .nota.saindo { opacity: .4; pointer-events: none; }
+  .nota-id { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .nota-id .nf { font-family: var(--mono); font-weight: 500; font-size: 15px; }
+  .nota-id .quando { font-size: 13px; color: var(--muted); }
+  .p-venc { color: var(--danger); background: var(--danger-bg); }
+  .p-bon  { color: var(--success); background: var(--success-bg); }
+  .obs-erp { font-size: 13.5px; color: var(--ink-2); margin-top: 3px; overflow-wrap: anywhere; }
+  .obs-erp .rot { color: var(--muted); }
+  .valor { font-family: var(--mono); font-size: 17px; font-weight: 500; text-align: right;
+    white-space: nowrap; }
+  .valor.v-venc { color: var(--danger); }
+  .valor.v-bon  { color: var(--success); }
+  .efeito { font-size: 12.5px; color: var(--muted); text-align: right; margin-top: 2px; }
+
+  .decisao { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 12px; }
+  .campo { display: flex; flex-direction: column; gap: 4px; }
+  .campo span { font-size: 12.5px; color: var(--muted); }
+  .campo select { width: auto; min-width: 150px; padding: 7px 10px; font-size: 14px; }
+  .decisao .acoes { margin-left: auto; display: flex; gap: 8px; }
+  .decisao .btn { width: auto; margin-top: 0; }
+  .parecido { grid-column: 1 / -1; }
+  .erro-nota { grid-column: 1 / -1; font-size: 13.5px; color: var(--danger); }
+  .erro-nota:empty { display: none; }
+
+  .lote { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 14px;
+    color: var(--ink-2); margin-bottom: 16px; }
+  .lote .btn { width: auto; margin-top: 0; }
+
+  details.ign { margin-top: 8px; }
+  details.ign summary { cursor: pointer; font-size: 14px; color: var(--ink-2); padding: 6px 0; }
+  .ign-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 10px 18px;
+    border-bottom: 1px solid var(--line); font-size: 14px; }
+  .ign-row:last-child { border-bottom: 0; }
+  .ign-row .q { color: var(--muted); font-size: 13px; }
+  .ign-row .btn { width: auto; margin-top: 0; margin-left: auto; }
+
+  @media (max-width: 599px) {
+    .nota { grid-template-columns: 1fr; }
+    .valor, .efeito { text-align: left; }
+    .decisao .acoes { margin-left: 0; width: 100%; }
+    .decisao .acoes .btn { flex: 1; }
+    .campo, .campo select { width: 100%; }
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+
+{# ── Situação da procura: corte, última leitura, falha ── #}
+<div class="situ full" id="situ">
+  {% if not corte %}
+    {% if perm.admin %}
+    <div style="flex-basis:100%">
+      <b>Defina a partir de quando procurar.</b> Notas de vencido e de bonificação
+      fechadas no ERP a partir desta data aparecem aqui para conferir. Escolha uma data
+      depois do último débito digitado à mão, para não trazer o que já foi resolvido.
+    </div>
+    <div class="corte-form">
+      <input type="text" id="corte-data" class="num" placeholder="DD/MM/AAAA" inputmode="numeric" aria-label="Data de corte">
+      <button class="btn btn-primary btn-sm" onclick="salvarCorte()">Começar a procurar</button>
+    </div>
+    {% else %}
+    <span>O administrador ainda não definiu a partir de quando procurar as notas no ERP.</span>
+    {% endif %}
+  {% else %}
+    <span>Procurando notas a partir de <b class="num">{{ corte[8:10] }}/{{ corte[5:7] }}/{{ corte[:4] }}</b>
+      {% if perm.admin %}· <button class="lnk" onclick="mostrarCorte()">alterar</button>{% endif %}</span>
+    {% if not situacao.configurado %}
+      <span class="falha">ERP não configurado: {{ situacao.motivo }}</span>
+    {% elif situacao.ok is false %}
+      <span class="falha">A última procura falhou ({{ situacao.tentativa_fmt }}): {{ situacao.msg }}</span>
+    {% elif situacao.ultimo_ok_fmt %}
+      <span>Última procura: <b class="num">{{ situacao.ultimo_ok_fmt }}</b> · de meia em meia hora</span>
+    {% else %}
+      <span>Ainda não procurou. Use "Procurar agora".</span>
+    {% endif %}
+    {% if perm.admin %}
+    <div class="corte-form" id="corte-alterar" hidden style="flex-basis:100%">
+      <input type="text" id="corte-data" class="num" placeholder="DD/MM/AAAA" inputmode="numeric"
+             value="{{ corte[8:10] }}/{{ corte[5:7] }}/{{ corte[:4] }}" aria-label="Data de corte">
+      <button class="btn btn-primary btn-sm" onclick="salvarCorte()">Salvar</button>
+      <span style="font-size:13px;color:var(--muted)">O que já foi registrado ou ignorado não muda.</span>
+    </div>
+    {% endif %}
+  {% endif %}
+  <div class="result-box error" id="msg-situ" style="flex-basis:100%;margin:0"><div class="result-value error" id="msg-situ-txt"></div></div>
+</div>
+
+{% set vencidos_livres = notas | selectattr("tipo", "equalto", "vencido") | rejectattr("parecido") | list %}
+{% if notas %}
+<div class="lote full">
+  <span><b class="num">{{ notas | length }}</b> nota(s) para conferir ·
+    <span class="num">{{ notas | sum(attribute='valor') | brl }}</span></span>
+  {% if vencidos_livres | length > 1 %}
+  <button class="btn btn-secondary btn-sm" onclick="registrarVencidos()">Registrar os {{ vencidos_livres | length }} vencidos sem aviso</button>
+  {% endif %}
+</div>
+{% endif %}
+
+{% for _nome, grupo in notas | groupby("razao_social") %}
+{% set emp = grupo[0] %}{% set cnpj = emp.cnpj %}
+<div class="card card-flush full" data-empresa="{{ cnpj }}">
+  <div class="card-head emp-head">
+    <span class="ttl"><a href="/debitos/empresa/{{ cnpj }}">{{ emp.razao_social }}</a></span>
+    <span class="hint num">{{ cnpj }}</span>
+    <span class="tot">{{ grupo | length }} nota(s)</span>
+  </div>
+  {% for n in grupo %}
+  <div class="nota" id="nota-{{ n.id }}" data-id="{{ n.id }}" data-tipo="{{ n.tipo }}"
+       data-livre="{{ '1' if (n.tipo == 'vencido' and not n.parecido) else '' }}">
+    <div>
+      <div class="nota-id">
+        <span class="pill {{ 'p-venc' if n.tipo == 'vencido' else 'p-bon' }}">{{ n.tipo_label }}</span>
+        <span class="nf">NF {{ n.numero }}</span>
+        <span class="quando">entrada <span class="num">{{ n.entrada_fmt }}</span>{% if n.tipo == 'bonificacao' %} · tipo {{ n.cod_tipo_nf }}{% endif %}</span>
+      </div>
+      {% if n.obs_erp %}<div class="obs-erp"><span class="rot">Observação no ERP:</span> {{ n.obs_erp }}</div>{% endif %}
+    </div>
+    <div>
+      <div class="valor {{ 'v-venc' if n.tipo == 'vencido' else 'v-bon' }}">{{ n.valor | brl }}</div>
+      <div class="efeito">{{ "vira débito" if n.tipo == 'vencido' else "abate o débito mais antigo" }}</div>
+    </div>
+
+    {% if n.parecido %}
+    <div class="parecido alertx">
+      <div><b>Parece já registrada.</b> Há {{ "um débito" if n.tipo == 'vencido' else "uma bonificação" }}
+        de <span class="num">{{ n.parecido.valor | brl }}</span> com outro número
+        (<span class="num">{{ n.parecido.numero }}</span>, digitado em {{ n.parecido.data }}).
+        Se for a mesma nota, ignore esta.</div>
+    </div>
+    {% endif %}
+
+    <div class="decisao">
+      {% if n.tipo == 'vencido' %}
+      <label class="campo" style="margin:0"><span>Mês do débito</span>
+        <select class="sel-mes" data-entrada="{{ n.entrada }}" data-sugerido="{{ n.mes_sugerido }}"></select>
+      </label>
+      {% endif %}
+      {% if n.vendedores %}
+      <label class="campo" style="margin:0"><span>Vendedor</span>
+        <select class="sel-vend">
+          <option value="" {% if not n.vendedor_sugerido %}selected{% endif %} disabled>Escolha…</option>
+          {% for v in n.vendedores %}<option value="{{ v }}" {% if v == n.vendedor_sugerido %}selected{% endif %}>{{ v }}</option>{% endfor %}
+          <option value="-">Sem vendedor</option>
+        </select>
+      </label>
+      {% endif %}
+      <div class="acoes">
+        <button class="btn btn-secondary btn-sm" onclick="abrirIgnorar('{{ n.id }}', '{{ n.tipo_label }} NF {{ n.numero }}')">Ignorar</button>
+        <button class="btn btn-primary btn-sm" onclick="registrar('{{ n.id }}')">Registrar</button>
+      </div>
+    </div>
+    <div class="erro-nota" id="erro-{{ n.id }}"></div>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+{% if corte %}
+<div class="card full">
+  <div class="empty-state">Nenhuma nota esperando conferência.{% if filtro %} <a href="/debitos/erp">Ver de todas as empresas</a>.{% endif %}</div>
+</div>
+{% endif %}
+{% endfor %}
+
+{% if fora %}
+<div class="card card-flush full" style="margin-top:8px">
+  <div class="card-head">
+    <span class="ttl">Vencidos de empresas que não estão em Débitos</span>
+    <span class="hint">notas tipo 3 fechadas desde o corte · cadastre a empresa para as notas aparecerem acima</span>
+  </div>
+  {% for f in fora %}
+  <div class="ign-row">
+    <span><b>{{ f.fornecedor }}</b> · <span class="num">{{ f.cnpj_fmt }}</span></span>
+    <span class="q">{{ f.notas }} nota(s) · <span class="num">{{ f.total | brl }}</span></span>
+    <a class="btn btn-secondary btn-sm" href="/debitos/?nova_cnpj={{ f.cnpj_fmt | urlencode }}&nova_razao={{ f.fornecedor | urlencode }}">Cadastrar em Débitos</a>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+
+{% if ignoradas %}
+<details class="ign full">
+  <summary>Ignoradas ({{ ignoradas | length }})</summary>
+  <div class="card card-flush full" style="margin-top:8px">
+    {% for n in ignoradas %}
+    <div class="ign-row" id="ign-{{ n.id }}">
+      <span class="pill">{{ n.tipo_label }}</span>
+      <span><b>{{ n.razao_social }}</b> · <span class="num">NF {{ n.numero }} · {{ n.valor | brl }}</span></span>
+      <span class="q">{{ n.motivo or "sem motivo" }} · {{ n.decidido_por }}, {{ n.decidido_fmt }}</span>
+      <button class="btn btn-secondary btn-sm" onclick="voltar('{{ n.id }}')">Voltar para conferir</button>
+    </div>
+    {% endfor %}
+  </div>
+</details>
+{% endif %}
+
+<!-- Modal: ignorar -->
+<div class="modal-overlay" id="modal-ignorar" onclick="fecharSeFundo(event,'modal-ignorar')">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="ign-titulo">
+    <div class="modal-head">
+      <div class="modal-title" id="ign-titulo">Ignorar nota</div>
+      <button class="modal-close" onclick="fecharModal('modal-ignorar')" aria-label="Fechar">&times;</button>
+    </div>
+    <div class="modal-body">
+      <p style="font-size:14px;color:var(--ink-2)">A <b id="ign-nota"></b> não entra em Débitos e sai desta lista.
+        Ela fica em "Ignoradas" e pode voltar.</p>
+      <label for="ign-motivo">Por quê?</label>
+      <select id="ign-motivo">
+        <option>Bonificação da compra, não é pagamento de débito</option>
+        <option>Já registrada com outro número</option>
+        <option>Não é débito da empresa</option>
+        <option value="">Outro (escreva abaixo)</option>
+      </select>
+      <input type="text" id="ign-texto" placeholder="Detalhe (opcional)" style="margin-top:8px" maxlength="120">
+      <div class="result-box error" id="msg-ign" style="margin-top:12px"><div class="result-value error" id="msg-ign-txt"></div></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="fecharModal('modal-ignorar')">Cancelar</button>
+      <button class="btn btn-primary" onclick="confirmarIgnorar()">Ignorar</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+const MESES = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto",
+               "setembro","outubro","novembro","dezembro"];
+
+// Mês do débito: do 3º mês antes da entrada até o mês dela (e o sugerido,
+// se cair fora disso). O sugerido vem marcado.
+document.querySelectorAll(".sel-mes").forEach(sel => {
+  const [y, m] = sel.dataset.entrada.split("-").map(Number);
+  const sug = sel.dataset.sugerido;
+  const opcoes = [];
+  for (let k = 3; k >= 0; k--) {
+    const d = new Date(y, m - 1 - k, 1);
+    opcoes.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`);
+  }
+  if (sug && !opcoes.includes(sug)) opcoes.unshift(sug);
+  sel.innerHTML = opcoes.map(v => {
+    const [a, mm] = v.split("-");
+    return `<option value="${v}" ${v === sug ? "selected" : ""}>${MESES[+mm - 1]}/${a}</option>`;
+  }).join("");
+});
+
+function dadosDa(id) {
+  const el = document.getElementById("nota-" + id);
+  const item = { id };
+  const mes = el.querySelector(".sel-mes");
+  if (mes) item.mes = mes.value;
+  const vend = el.querySelector(".sel-vend");
+  if (vend) {
+    if (!vend.value) return { erro: "Escolha o vendedor (ou \"Sem vendedor\")." };
+    item.vendedor = vend.value === "-" ? "" : vend.value;
+  }
+  return item;
+}
+
+function tirar(id) {
+  const el = document.getElementById("nota-" + id);
+  if (!el) return;
+  const card = el.closest("[data-empresa]");
+  el.remove();
+  if (card && !card.querySelector(".nota")) card.remove();
+}
+
+async function enviar(itens) {
+  try { return await postJSON("/debitos/erp/registrar", { itens }); }
+  catch (e) { return { ok: false, erros: itens.map(i => ({ id: i.id, msg: "O servidor não respondeu. Tente de novo." })) }; }
+}
+
+async function registrar(id) {
+  const erro = document.getElementById("erro-" + id);
+  erro.textContent = "";
+  const item = dadosDa(id);
+  if (item.erro) { erro.textContent = item.erro; return; }
+  const el = document.getElementById("nota-" + id);
+  el.classList.add("saindo");
+  const r = await enviar([item]);
+  if (r.ok) { tirar(id); avisar(r.msg); }
+  else {
+    el.classList.remove("saindo");
+    erro.textContent = (r.erros && r.erros[0] && r.erros[0].msg) || r.erro || "Não deu para registrar.";
+  }
+}
+
+async function registrarVencidos() {
+  const itens = [], pulados = [];
+  document.querySelectorAll('.nota[data-livre="1"]').forEach(el => {
+    const it = dadosDa(el.dataset.id);
+    if (it.erro) pulados.push(el.dataset.id); else itens.push(it);
+  });
+  if (!itens.length) { avisar("Escolha o vendedor das notas antes de registrar."); return; }
+  if (!confirm(`Registrar ${itens.length} nota(s) de vencido como débito?`)) return;
+  itens.forEach(i => document.getElementById("nota-" + i.id).classList.add("saindo"));
+  const r = await enviar(itens);
+  (r.feitos || []).forEach(f => tirar(f.id));
+  (r.erros || []).forEach(e => {
+    const el = document.getElementById("nota-" + e.id);
+    if (el) { el.classList.remove("saindo"); document.getElementById("erro-" + e.id).textContent = e.msg; }
+  });
+  pulados.forEach(id => { document.getElementById("erro-" + id).textContent = "Ficou de fora: escolha o vendedor."; });
+  avisar(`${(r.feitos || []).length} registrada(s)` + ((r.erros || []).length ? `, ${r.erros.length} com problema (veja abaixo de cada uma).` : "."));
+}
+
+let _ignorando = null;
+function abrirIgnorar(id, rotulo) {
+  _ignorando = id;
+  document.getElementById("ign-nota").textContent = rotulo;
+  document.getElementById("ign-texto").value = "";
+  document.getElementById("msg-ign").classList.remove("show");
+  abrirModal("modal-ignorar");
+}
+async function confirmarIgnorar() {
+  const sel = document.getElementById("ign-motivo").value;
+  const txt = document.getElementById("ign-texto").value.trim();
+  const motivo = [sel, txt].filter(Boolean).join(" · ");
+  let r;
+  try { r = await postJSON("/debitos/erp/ignorar", { id: _ignorando, motivo }); }
+  catch (e) { r = { ok: false, erro: "O servidor não respondeu. Tente de novo." }; }
+  if (r.ok) { fecharModal("modal-ignorar"); tirar(_ignorando); avisar(r.msg); }
+  else { document.getElementById("msg-ign-txt").textContent = r.erro || r.msg; document.getElementById("msg-ign").classList.add("show"); }
+}
+
+async function voltar(id) {
+  const r = await postJSON("/debitos/erp/voltar", { id });
+  if (r.ok) location.reload(); else alert(r.erro || r.msg);
+}
+
+function mostrarCorte() {
+  const f = document.getElementById("corte-alterar");
+  f.hidden = !f.hidden;
+  if (!f.hidden) document.getElementById("corte-data").focus();
+}
+async function salvarCorte() {
+  const msg = document.getElementById("msg-situ");
+  msg.classList.remove("show");
+  let r;
+  try { r = await postJSON("/debitos/erp/corte", { data: document.getElementById("corte-data").value }); }
+  catch (e) { r = { ok: false, erro: "O servidor não respondeu. Tente de novo." }; }
+  if (r.ok) location.reload();
+  else { document.getElementById("msg-situ-txt").textContent = r.erro || r.msg; msg.classList.add("show"); }
+}
+
+async function procurar() {
+  const b = document.getElementById("btn-procurar");
+  b.disabled = true; b.textContent = "Procurando…";
+  let r;
+  try { r = await postJSON("/debitos/erp/procurar", {}); }
+  catch (e) { r = { ok: false, msg: "O servidor não respondeu." }; }
+  if (r.ok) location.reload();
+  else { b.disabled = false; b.textContent = "Procurar agora";
+         document.getElementById("msg-situ-txt").textContent = r.msg; document.getElementById("msg-situ").classList.add("show"); }
+}
+
+// Recado curto no topo da lista, sem alert()
+function avisar(texto) {
+  let el = document.getElementById("aviso-erp");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "aviso-erp";
+    el.className = "result-box show full";
+    el.style.marginBottom = "16px";
+    el.innerHTML = '<div class="result-value"></div>';
+    document.getElementById("situ").after(el);
+  }
+  el.querySelector(".result-value").textContent = texto;
+}
+</script>
+{% endblock %}

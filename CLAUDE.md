@@ -35,7 +35,7 @@ Ferramentas atuais, agrupadas por setor:
   compra** (seção 27).
 - **Loja:** lote e vencimento.
 - **Financeiro:** débitos, pagamentos e alocações (acompanhamento de quitação
-  NF-a-NF) e o **painel de vendas** ao vivo (seção 28, só admin).
+  NF-a-NF, com as notas de vencido e bonificação achadas no ERP para conferir) e o **painel de vendas** ao vivo (seção 28, só admin).
 - **Sistema:** login/usuários, backup/restauração, o certificado do HTTPS e a
   identificação da loja (nome na barra e nos PDFs, só admin).
 
@@ -420,7 +420,7 @@ netsh advfirewall firewall add rule name="SistemaFerramentas HTTPS" dir=in actio
 ## 22. Testes automatizados (`tests/`)
 
 `python -m unittest discover -s tests -t .` — stdlib, sem dependência nova,
-~27 s, 124 testes (04/12/2026).
+~30 s, 140 testes (04/12/2026).
 - **`tests/ambiente.py`** monta o app com TODOS os bancos numa pasta
   temporária (troca `BANCO`/`DADOS_DIR` de cada módulo, a `FilaBanco` e o
   `BancoAgente`, as pastas das placas, a do backup e a do certificado) ANTES de
@@ -437,7 +437,8 @@ netsh advfirewall firewall add rule name="SistemaFerramentas HTTPS" dir=in actio
   restauração re-preparando o esquema), certificado (CA estável, refeito com IP
   novo, assinatura, download sem chave), fila da reclassificação (nada
   `pronto` sem curadoria, blocos disjuntos sob concorrência, só o dono fecha),
-  rebaixa (regra, piso, fluxo completo) e perdas (catálogo, validações, % da
+  rebaixa (regra, piso, fluxo completo), notas do ERP para Débitos (o que
+  entra, sugestões de mês/vendedor, abate pelo período) e perdas (catálogo, validações, % da
   venda por departamento, vencido como perda, lançamento em lote), cotação
   (custo efetivo, lance substituído, motivo fora do menor, fechar/reabrir,
   acordo em débitos, histórico de compras do ERP) e todas as páginas abrindo.
@@ -479,6 +480,9 @@ netsh advfirewall firewall add rule name="SistemaFerramentas HTTPS" dir=in actio
   em horário de loja.
 - **Relatórios** (`docs/relatorios-pdf-excel.md`): regra de negócio só no
   `montar_relatorio`; mexer em `relatorio_pdf.py` mexe em todos.
+- **Notas do ERP em Débitos** (`docs/modulos-e-rotas.md`): nada vira débito
+  ou bonificação sem uma pessoa registrar; vencido = tipo 3 com `FECHADO = 2`,
+  bonificação = 1910/2910; só a partir da data de corte (só admin muda).
 - **Painel de vendas** (`docs/painel-vendas.md`): venda = `Fechado = 2` e
   `CodTipoVenda = 1`, valor = `TotalOrc − Desconto`; o ERP só é lido por DIA
   (pela `Data`), e hoje só enquanto alguém está com o painel aberto. Produto é

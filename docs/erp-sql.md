@@ -76,6 +76,11 @@ locais continuam sendo a fonte de quem os consome — muda só quem os alimenta.
     `dados/compras.db`, o preço pago por fornecedor que a cotação mostra,
     mais as 5 últimas compras de cada produto em todo o histórico (~16 s).
     Regras (tipos de nota, custo por unidade) na seção 27.
+  - **notas para Débitos** ← `Entradas` tipo 3 e 1910/2910 **fechadas**
+    (`FECHADO = 2`) com valor, desde a data de corte de Débitos, todas as
+    lojas → fila `erp_notas` do `debitos.db` (`debitos_erp.py`). A cada volta
+    do agendador (30 min), poucas centenas de linhas. Regras em
+    `docs/modulos-e-rotas.md`, "Notas do ERP para conferir".
   - **cupons** ← `Orcamento` + `ItensOrcamento` (as tabelas do CAIXA, não o
     BI), por dia e pela `Data` (índice), para o painel de vendas →
     `dados/painel_vendas.db`. A cada volta, os dias que faltam (com a loja

@@ -47,6 +47,9 @@ O que vem de onde (conferido contra o TXT de 30/10 e os PDFs, 03/12/2026):
     dos últimos `COMPRAS_MESES` meses) → `compras.db`, o histórico de preço
     pago por fornecedor que a cotação mostra ao lado das ofertas. ~45 mil
     linhas, menos de 1 s (03/12/2026). Regras em `scripts/compras.py`.
+  • notas de débito ← `Entradas` tipo 3 (vencido) e 1910/2910 (bonificação),
+    FECHADAS, desde a data de corte de Débitos → a fila "Notas do ERP para
+    conferir" (`debitos_erp.py`). Nada vira débito sem uma pessoa registrar.
 
 Agendador (thread daemon, como o do backup): catálogo a cada
 `INTERVALO_MIN` minutos; vendas, fornecedores e compras uma vez por dia, depois de
@@ -166,6 +169,23 @@ SELECT x.* FROM (
     AND e.CodTipoNF IN (1102, 2102, 1403, 2403)
     AND ISNULL(e.NFCancelado, 'N') <> 'S'
 ) x WHERE x.n <= {ULTIMAS_POR_PRODUTO}
+"""
+
+# Notas que viram débito (tipo 3 = nota de vencido da empresa) ou pagamento
+# (1910/2910 = bonificação), para a conferência de Débitos (`debitos_erp.py`).
+# FECHADO = 2 é a nota fechada (1 = aberta, sem DataHoraFechado). Todas as
+# lojas: a dívida é da empresa. Zerada fica de fora (há tipo 3 fechada sem
+# item). `Entrada <= ?` corta data digitada errada. Poucas centenas por ano.
+SQL_NOTAS_DEBITOS = """
+SELECT e.Cod_Entrada, e.CodLoja, e.NumeroNF, e.CodTipoNF, e.CodFor,
+       f.NomeFor, f.CGC, e.Entrada, e.DataHoraFechado, e.ValorTotaldaNota, e.DCPOA
+FROM Entradas e
+JOIN Fornecedores f ON f.CodFor = e.CodFor
+WHERE e.Entrada >= ? AND e.Entrada <= ?
+  AND e.CodTipoNF IN (3, 1910, 2910)
+  AND e.FECHADO = 2
+  AND e.ValorTotaldaNota > 0
+  AND ISNULL(e.NFCancelado, 'N') <> 'S'
 """
 
 SQL_FORNECEDORES = """
@@ -559,7 +579,26 @@ def sincronizar_cupons(usuario=None, agora=None):
     return _medir("cupons", rodar)
 
 
-PARTES = ("catalogo", "vendas", "fornecedores", "compras", "cupons")
+def sincronizar_notas_debitos(usuario=None, hoje=None):
+    """As notas de vencido e de bonificação desde a data de corte de Débitos
+    para a fila de conferência. Sem corte definido, não procura nada."""
+    from scripts import debitos_erp
+
+    def rodar():
+        corte = debitos_erp.data_corte()
+        if not corte:
+            return {"ok": True, "msg": "Notas para Débitos: defina a data de corte em "
+                                       "Débitos para começar a procurar."}
+        dia = hoje or date.today()
+        ate = datetime.combine(dia, datetime.max.time().replace(microsecond=0))
+        desde = datetime.strptime(corte, "%Y-%m-%d")
+        linhas = erp_sql.ler(SQL_NOTAS_DEBITOS, (desde, ate))
+        notas = [n for n in (debitos_erp.registro_nota(l) for l in linhas) if n]
+        return debitos_erp.importar(notas)
+    return _medir("notas_debitos", rodar)
+
+
+PARTES = ("catalogo", "vendas", "fornecedores", "compras", "cupons", "notas_debitos")
 SITUACOES = PARTES + ("estrutura", "conferencia")   # rodam junto do catálogo
 
 
@@ -581,6 +620,8 @@ def sincronizar(partes=PARTES, todos_meses=False, usuario=None):
             res["compras"] = sincronizar_compras(usuario)
         if "cupons" in partes:
             res["cupons"] = sincronizar_cupons(usuario)
+        if "notas_debitos" in partes:
+            res["notas_debitos"] = sincronizar_notas_debitos(usuario)
         ok = all(r.get("ok") for r in res.values())
         return {"ok": ok, "partes": res,
                 "msg": " ".join(r.get("msg", "") for r in res.values()).strip()}
@@ -670,10 +711,11 @@ def _vendas_devidas(agora):
 
 
 def rodada(agora=None):
-    """Uma volta do agendador: catálogo e cupons que faltam sempre; vendas,
+    """Uma volta do agendador: catálogo, cupons que faltam e notas para
+    Débitos sempre (nota fechada agora aparece em meia hora); vendas,
     fornecedores e compras 1x/dia."""
     agora = agora or datetime.now()
-    partes = ["catalogo", "cupons"]
+    partes = ["catalogo", "cupons", "notas_debitos"]
     if _vendas_devidas(agora):
         partes += ["vendas", "fornecedores", "compras"]
     return sincronizar(partes, usuario="sincronização")

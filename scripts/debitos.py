@@ -130,6 +130,36 @@ def _init_schema(conn):
             acao        TEXT NOT NULL,
             detalhe     TEXT
         );
+        -- Notas do ERP achadas para virar débito/pagamento (debitos_erp.py):
+        -- a fila de conferência. Uma linha por nota (loja + nº da entrada).
+        CREATE TABLE IF NOT EXISTS erp_notas (
+            cod_loja      INTEGER NOT NULL,
+            cod_entrada   INTEGER NOT NULL,
+            tipo          TEXT NOT NULL,    -- 'vencido' (NF tipo 3) | 'bonificacao' (1910/2910)
+            cod_tipo_nf   INTEGER,
+            cnpj          TEXT NOT NULL,    -- como está em empresas.cnpj
+            fornecedor    TEXT,
+            cod_for       INTEGER,
+            numero        TEXT NOT NULL,    -- nº que vai no débito / na referência
+            entrada       TEXT,             -- AAAA-MM-DD
+            fechada_em    TEXT,
+            valor         REAL NOT NULL,
+            obs_erp       TEXT,             -- DCPOA da nota
+            situacao      TEXT NOT NULL DEFAULT 'pendente',  -- pendente | registrada | ignorada
+            registro_tipo TEXT,             -- 'debito' | 'pagamento'
+            registro_id   TEXT,
+            decidido_em   TEXT,
+            decidido_por  TEXT,
+            motivo        TEXT,
+            criado_em     TEXT NOT NULL,
+            visto_em      TEXT,
+            PRIMARY KEY (cod_loja, cod_entrada)
+        );
+        CREATE INDEX IF NOT EXISTS idx_erpn_sit ON erp_notas(situacao, cnpj);
+        CREATE TABLE IF NOT EXISTS config (
+            chave TEXT PRIMARY KEY,
+            valor TEXT
+        );
         CREATE INDEX IF NOT EXISTS idx_deb_cnpj    ON debitos(cnpj);
         CREATE INDEX IF NOT EXISTS idx_pag_cnpj    ON pagamentos(cnpj);
         CREATE INDEX IF NOT EXISTS idx_aloc_deb    ON alocacoes(debito_id);
@@ -1081,11 +1111,15 @@ def alocar_automatico(pagamento_id, usuario=None):
         restante = round(p["valor_total"] - (p["valor_alocado"] or 0), 2)
         if restante <= _EPS:
             return False, "Este pagamento já está todo alocado."
-        # FIFO só dentro do mesmo vendedor: a dívida de cada um é separada
+        # FIFO só dentro do mesmo vendedor: a dívida de cada um é separada.
+        # "Mais antigo" = o PERÍODO do débito (regra de competência); a data de
+        # digitação só desempata. Pela digitação, um débito de agosto trazido
+        # do ERP em dezembro seria quitado depois dos de novembro (04/12/2026).
         vend = vendedor_chave(p["vendedor"])
         debs = conn.execute(
             "SELECT * FROM debitos WHERE cnpj = ? AND excluido_em IS NULL "
-            "AND UPPER(TRIM(COALESCE(vendedor,''))) = ? ORDER BY data ASC",
+            "AND UPPER(TRIM(COALESCE(vendedor,''))) = ? "
+            "ORDER BY COALESCE(periodo_inicio, substr(data, 1, 10)) ASC, data ASC",
             (p["cnpj"], vend)).fetchall()
         alocado = 0.0
         for d in debs:
