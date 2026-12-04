@@ -10,9 +10,11 @@ carregado e crescendo sozinho. Mockup aprovado:
 https://claude.ai/artifact/7xmQ8SFCg2JbYPRZX5X1xR
 
 Decisões do usuário:
-- **Só admin** (mostra faturamento, margem e venda por operador): o módulo
-  inteiro está em `PREFIXOS_ADMIN` (`auth_routes`), e o card do menu só
-  aparece com `perm.admin`.
+- **Admin e usuário "só painel"** (mostra faturamento, margem e venda por
+  operador): o módulo inteiro está em `PREFIXOS_PAINEL` (`auth_routes`,
+  exige `perm.painel`), e o card do menu só aparece com `perm.admin`. O
+  usuário comum não vê. O papel `painel` (04/12/2026) entra direto aqui e não
+  sai — `docs/login-backup-vencidos.md`.
 - **Mostra a margem** e o **nome do operador** (o do ERP).
 
 Continua dentro do escopo (seção 1): só LÊ o ERP e mostra; não grava nada lá.

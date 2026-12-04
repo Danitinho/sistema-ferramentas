@@ -426,7 +426,7 @@ netsh advfirewall firewall add rule name="SistemaFerramentas HTTPS" dir=in actio
 ## 22. Testes automatizados (`tests/`)
 
 `python -m unittest discover -s tests -t .` — stdlib, sem dependência nova,
-~30 s, 157 testes (04/12/2026).
+~31 s, 162 testes (04/12/2026).
 - **`tests/ambiente.py`** monta o app com TODOS os bancos numa pasta
   temporária (troca `BANCO`/`DADOS_DIR` de cada módulo, a `FilaBanco` e o
   `BancoAgente`, as pastas das placas, a do backup e a do certificado) ANTES de
@@ -469,7 +469,9 @@ netsh advfirewall firewall add rule name="SistemaFerramentas HTTPS" dir=in actio
   nunca ponha em `PREFIXOS_PUBLICOS` rota sem credencial própria; endpoint que
   não é do agente **nunca** se chama `api_*` (use `painel_*`/`cur_*`); endpoint
   que manda o agente trabalhar entra em `ENDPOINTS_AGENTE`, só-admin em
-  `ENDPOINTS_ADMIN`; nunca libere o endpoint `assets` inteiro.
+  `ENDPOINTS_ADMIN`; nunca libere o endpoint `assets` inteiro. O papel
+  `painel` só alcança `painel_vendas.*` (`PERMITIDOS_SO_PAINEL`): se o painel
+  passar a depender de outra rota, ela entra ali.
 - **Reclassificação** (`docs/reclassificacao.md`): o contrato da API é
   consumido pelo agente — mude os dois lados juntos; a reserva seleciona e
   marca na MESMA transação; `concluido` é terminal; nada nasce `pronto`; a

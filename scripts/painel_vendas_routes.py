@@ -2,8 +2,9 @@
 scripts/painel_vendas_routes.py
 Blueprint /painel-vendas: o painel de vendas ao vivo (seção 28).
 
-O módulo inteiro é só do admin (`PREFIXOS_ADMIN` em auth_routes): mostra o
-faturamento, a margem e a venda por operador. Endpoints da tela se chamam
+O módulo inteiro é do admin e do usuário "só painel" (papel `painel`,
+`PREFIXOS_PAINEL` em auth_routes): mostra o faturamento, a margem e a venda
+por operador. O usuário "só painel" não sai daqui (a guarda o traz de volta). Endpoints da tela se chamam
 `painel_*` — nunca `api_*` (CLAUDE.md, seção 10-B).
 """
 from flask import Blueprint, jsonify, render_template, request

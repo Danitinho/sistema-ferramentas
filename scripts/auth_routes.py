@@ -51,8 +51,14 @@ ENDPOINTS_ADMIN = {
     "protocolo.painel_reabrir",
 }
 # Módulos inteiros só do admin (página e APIs).
-# painel_vendas: mostra o faturamento, a margem e a venda por operador.
-PREFIXOS_ADMIN = ("painel_vendas.",)
+PREFIXOS_ADMIN = ()
+# O painel de vendas mostra o faturamento, a margem e a venda por operador:
+# admin e o usuário "só painel" (papel `painel`). O usuário comum, não.
+PREFIXOS_PAINEL = ("painel_vendas.",)
+# O que o usuário "só painel" alcança. Todo o resto o manda de volta para o
+# painel (página) ou recebe 403 (API). Login, logout, estáticos e as fontes já
+# são públicos e passam antes.
+PERMITIDOS_SO_PAINEL = ("painel_vendas.",)
 # Precisa de ACESSO AO AGENTE: o que manda o robô digitar no RADGe ou mexe no
 # controle dele. O painel /agente inteiro (menos a API da máquina, que tem
 # token próprio) e, nos outros módulos, só as ações — ver a página não.
@@ -72,24 +78,42 @@ def permissoes_atuais():
     """{papel, admin, agente} de quem está logado (cache por requisição)."""
     if "_perm" not in g:
         u = session.get("usuario")
-        g._perm = auth.permissoes(u) if u else {"papel": "", "admin": False, "agente": False}
+        g._perm = auth.permissoes(u) if u else {"papel": "", "admin": False, "agente": False,
+                                                "painel": False, "so_painel": False}
     return g._perm
 
 
 def _exigencia(ep):
-    if ep in ENDPOINTS_ADMIN or ep.startswith(PREFIXOS_ADMIN):
+    if ep in ENDPOINTS_ADMIN or (PREFIXOS_ADMIN and ep.startswith(PREFIXOS_ADMIN)):
         return "admin"
+    if ep.startswith(PREFIXOS_PAINEL):
+        return "painel"
     if ep in ENDPOINTS_AGENTE or (ep.startswith("agente.") and ".api_" not in ep):
         return "agente"
     return None
 
 
 def _negar(exige):
-    msg = ("Só o administrador pode fazer isso." if exige == "admin" else
-           "Seu usuário não tem acesso ao agente do ERP. Peça ao administrador.")
+    msg = {"admin": "Só o administrador pode fazer isso.",
+           "painel": "Seu usuário não tem acesso ao painel de vendas. Peça ao administrador.",
+           }.get(exige, "Seu usuário não tem acesso ao agente do ERP. Peça ao administrador.")
     if "/api/" in request.path or request.is_json:
         return jsonify({"ok": False, "erro": msg, "msg": msg}), 403
     return render_template("sistema/sem_acesso.html", msg=msg), 403
+
+
+def _so_painel():
+    """Usuário "só painel" fora do painel: página volta para o painel; API
+    recebe 403. Se o módulo do painel não carregou, diz isso em vez de
+    redirecionar para uma rota que não existe."""
+    msg = "Este usuário só tem acesso ao painel de vendas."
+    if "/api/" in request.path or request.is_json:
+        return jsonify({"ok": False, "erro": msg, "msg": msg}), 403
+    try:
+        return redirect(url_for("painel_vendas.pagina"))
+    except Exception:  # noqa: BLE001 — BuildError: módulo fora do ar
+        return ("O painel de vendas está fora do ar no momento. "
+                "Avise o administrador."), 503
 
 
 # ── Pedido de outro site (CSRF) ───────────────────────────────────────────────
@@ -149,12 +173,18 @@ def instalar_guarda(app):
                 if "/api/" in request.path:
                     return jsonify({"ok": False, "erro": "Não autenticado."}), 401
                 return redirect(url_for("auth.login", next=request.path))
+            try:
+                so_painel = permissoes_atuais().get("so_painel")
+            except Exception:              # sem como conferir: a regra de cada rota decide
+                so_painel = False
+            if so_painel and not ep.startswith(PERMITIDOS_SO_PAINEL):
+                return _so_painel()
             exige = _exigencia(ep)
             if exige:
                 try:
                     perm = permissoes_atuais()
                 except Exception:          # sem como conferir = não libera
-                    perm = {"admin": False, "agente": False}
+                    perm = {"admin": False, "agente": False, "painel": False}
                 if not perm.get(exige):
                     return _negar(exige)
             return None
@@ -171,7 +201,8 @@ def instalar_guarda(app):
         try:
             return {"perm": permissoes_atuais()}
         except Exception:
-            return {"perm": {"papel": "", "admin": False, "agente": False}}
+            return {"perm": {"papel": "", "admin": False, "agente": False,
+                             "painel": False, "so_painel": False}}
 
 
 def login_obrigatorio(f):
@@ -244,6 +275,8 @@ def login():
             session.permanent = True
             session["usuario"] = u["usuario"]
             session["nome"] = u["nome"]
+            if auth.permissoes(u["usuario"]).get("so_painel"):
+                return _so_painel()          # o `next` não vale: só há o painel
             return redirect(_destino_seguro(request.form.get("next", "/")))
         auth.registrar_falha(usuario, ip)
         return render_template("sistema/login.html", erro="Usuário ou senha inválidos.",
@@ -285,13 +318,14 @@ def usuarios():
 @auth_bp.route("/sistema/usuarios/api/criar", methods=["POST"])
 def api_criar_usuario():
     d = request.get_json(silent=True) or {}
-    # Toda conta nova é `usuario`: o único admin é definido pela migração
-    # (auth.ADMIN_INICIAL), não pela tela.
+    # Conta nova é `usuario` ou `painel` (só o painel de vendas). Nunca admin
+    # pela tela: o único admin é definido pela migração (auth.ADMIN_INICIAL).
+    papel = d.get("papel") if d.get("papel") in ("usuario", "painel") else "usuario"
     ok, msg = auth.criar_usuario(
         d.get("usuario", ""), d.get("senha", ""),
-        nome=d.get("nome", ""), papel="usuario",
+        nome=d.get("nome", ""), papel=papel,
         criado_por=session.get("usuario"))
-    if ok and d.get("acesso_agente"):
+    if ok and d.get("acesso_agente") and papel == "usuario":
         auth.definir_acesso_agente(d.get("usuario", ""), True, por=session.get("usuario"))
     return jsonify({"ok": ok, "msg": msg})
 

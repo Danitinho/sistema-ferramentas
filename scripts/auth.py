@@ -75,7 +75,12 @@ def _init_schema(conn):
 
 # Único admin depois da migração de papéis (pedido do usuário, 29/09/2026).
 ADMIN_INICIAL = "danielcadastro"
-PAPEIS = ("admin", "usuario")
+# `painel`: só o painel de vendas (pedido do usuário, 04/12/2026) — a TV da
+# gerência, o dono olhando do celular. Qualquer outra página manda de volta
+# para o painel (auth_routes.instalar_guarda).
+PAPEIS = ("admin", "usuario", "painel")
+ROTULO_PAPEL = {"admin": "Administrador", "usuario": "Usuário do sistema",
+                "painel": "Só o painel de vendas"}
 
 
 def _migrar(conn):
@@ -100,7 +105,8 @@ def _migrar(conn):
                      " ELSE 'usuario' END", (ADMIN_INICIAL,))
         _auditar(conn, "sistema", "usuarios", "", "migrar_papeis",
                  f"so {ADMIN_INICIAL} continua admin")
-    conn.execute("UPDATE usuarios SET papel='usuario' WHERE papel NOT IN ('admin','usuario')")
+    conn.execute(f"UPDATE usuarios SET papel='usuario' WHERE papel NOT IN ({','.join('?' * len(PAPEIS))})",
+                 PAPEIS)
     conn.execute("INSERT INTO config (chave, valor) VALUES ('migracao_papeis', ?)", (_agora(),))
 
 
@@ -277,10 +283,15 @@ def permissoes(usuario):
     finally:
         conn.close()
     if not r:
-        return {"papel": "", "admin": False, "agente": False, "existe": False}
+        return {"papel": "", "admin": False, "agente": False, "existe": False,
+                "painel": False, "so_painel": False}
     admin = r["papel"] == "admin"
+    so_painel = r["papel"] == "painel"
     return {"papel": r["papel"], "admin": admin,
-            "agente": admin or bool(r["acesso_agente"]), "existe": True}
+            "agente": (admin or bool(r["acesso_agente"])) and not so_painel,
+            "painel": admin or so_painel,        # pode ver o painel de vendas
+            "so_painel": so_painel,              # e não pode ver mais nada
+            "existe": True}
 
 
 def definir_acesso_agente(usuario, permitir, por=None):
@@ -293,6 +304,8 @@ def definir_acesso_agente(usuario, permitir, por=None):
             return False, "Usuário não encontrado."
         if r["papel"] == "admin":
             return False, "O administrador sempre tem acesso ao agente."
+        if r["papel"] == "painel" and permitir:
+            return False, "Usuário só do painel de vendas não usa o agente."
         conn.execute("UPDATE usuarios SET acesso_agente=? WHERE usuario=?",
                      (1 if permitir else 0, usuario))
         _auditar(conn, por, "usuario", usuario, "acesso_agente",

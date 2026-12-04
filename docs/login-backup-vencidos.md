@@ -11,10 +11,23 @@
   públicos: `auth.login`, `auth.logout`, `auth.setup`, `static`. APIs deslogadas
   recebem `401 JSON`; páginas são redirecionadas para `/login`.
 - Primeiro acesso: banco de usuários vazio → `/setup` cria o admin.
-- **Papéis** (29/09/2026): `admin` e `usuario`. Migração de uma vez
+- **Papéis** (29/09/2026): `admin` e `usuario` (+ `painel`, abaixo). Migração de uma vez
   (`config.migracao_papeis` no `sistema.db`) deixou **só `danielcadastro`**
   (`auth.ADMIN_INICIAL`) como admin; conta nova nasce `usuario` e a tela não
   promove ninguém. Não dá para excluir o último admin.
+- **Só o painel de vendas** (papel `painel`, 04/12/2026): para a TV da
+  gerência ou o dono olhando do celular. O admin escolhe o "Tipo de acesso" ao
+  criar a conta (a tela cria `usuario` ou `painel`, nunca `admin`). Na guarda,
+  logo depois de conferir que a conta existe: tudo que não é
+  `painel_vendas.*` (`PERMITIDOS_SO_PAINEL`) vira **redirecionamento para
+  `/painel-vendas/`** (página, inclusive 404) ou **403 JSON** (API/JSON). O
+  login ignora o `next` e cai no painel. Login, logout, estáticos, fontes e o
+  `/certificado` continuam (são públicos). `permissoes` devolve `painel`
+  (admin ou papel painel: pode ver o painel) e `so_painel`; `agente` é sempre
+  False para ele (e `definir_acesso_agente` recusa). Na barra: sem o menu de
+  setores, o chip do nome não é link e a marca leva ao painel. O endereço para
+  entregar é `http://<servidor>/painel-vendas/`. Trocar o tipo de uma conta =
+  excluir e criar de novo.
 - **Acesso ao agente** (`usuarios.acesso_agente`, o admin tem sempre): o admin
   marca por usuário em `/sistema/usuarios`. Sem ele: o `/agente` inteiro (menos a
   API da máquina), as ações do console da reclassificação (iniciar/pausar,

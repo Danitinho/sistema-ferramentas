@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Painel de vendas{% endblock %}
 {% block header_title %}Painel de vendas{% endblock %}
-{% block breadcrumb %}<a href="/">Menu principal</a> · Financeiro · Painel de vendas{% endblock %}
+{% block breadcrumb %}{% if perm.so_painel %}{{ marca.loja or "Vendas ao vivo" }}{% else %}<a href="/">Menu principal</a> · Financeiro · Painel de vendas{% endif %}{% endblock %}
 
 {% block header_actions %}
 <span class="pv-vivo" id="pv-vivo" aria-live="polite"><span class="pv-ponto" id="pv-ponto"></span><span id="pv-vivo-txt">Carregando…</span></span>

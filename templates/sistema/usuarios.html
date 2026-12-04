@@ -47,12 +47,15 @@
     <div class="u-info">
       <div class="u-nome">{{ u.nome or u.usuario }}
         {% if u.papel == 'admin' %}<span class="u-papel">Admin</span>{% endif %}
+        {% if u.papel == 'painel' %}<span class="u-papel">Só o painel de vendas</span>{% endif %}
         {% if u.usuario == atual %}<span class="u-eu">Você</span>{% endif %}
       </div>
       <div class="u-sub num">{{ u.usuario }} · desde {{ u.criado_em }}</div>
     </div>
     {% if u.papel == 'admin' %}
     <span class="u-acesso" style="cursor:default">acesso ao agente: sempre</span>
+    {% elif u.papel == 'painel' %}
+    <span class="u-acesso" style="cursor:default">entra direto no painel</span>
     {% elif perm.admin %}
     <label class="u-acesso" title="Pode mandar o agente trabalhar no ERP">
       <input type="checkbox" {% if u.acesso_agente %}checked{% endif %}
@@ -84,7 +87,13 @@
       <label>Usuário <em>*</em></label><input type="text" id="n-usuario">
       <label>Senha <em>*</em></label><input type="password" id="n-senha">
       <div class="fhelp">Mínimo de 6 caracteres.</div>
-      <label style="display:flex;gap:8px;align-items:center;margin-top:12px">
+      <label for="n-papel">Tipo de acesso</label>
+      <select id="n-papel" onchange="tipoAcesso()">
+        <option value="usuario">Usuário do sistema</option>
+        <option value="painel">Só o painel de vendas</option>
+      </select>
+      <div class="fhelp" id="n-papel-ajuda">Usa as ferramentas do sistema. O painel de vendas continua só do administrador.</div>
+      <label id="n-agente-rot" style="display:flex;gap:8px;align-items:center;margin-top:12px">
         <input type="checkbox" id="n-agente" style="width:16px;height:16px;margin:0">
         Acesso ao agente do ERP
       </label>
@@ -148,9 +157,17 @@ async function criar() {
   const msg = $("msg-user"); msg.classList.remove("show");
   const r = await postJSON("/sistema/usuarios/api/criar", {
     nome: $("n-nome").value.trim(), usuario: $("n-usuario").value.trim(), senha: $("n-senha").value,
-    acesso_agente: $("n-agente").checked });
+    papel: $("n-papel").value,
+    acesso_agente: $("n-papel").value === "usuario" && $("n-agente").checked });
   if (r.ok) location.reload();
   else { $("msg-user-txt").textContent = r.msg; msg.classList.add("show"); }
+}
+function tipoAcesso() {
+  const painel = $("n-papel").value === "painel";
+  $("n-agente-rot").style.display = painel ? "none" : "flex";   // tem display inline: hidden não basta
+  $("n-papel-ajuda").textContent = painel
+    ? "Entra direto no painel de vendas e não abre mais nada: qualquer outra página volta para o painel."
+    : "Usa as ferramentas do sistema. O painel de vendas continua só do administrador.";
 }
 async function trocarSenha() {
   const msg = $("msg-senha"); msg.classList.remove("show");
