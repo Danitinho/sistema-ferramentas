@@ -47,6 +47,8 @@ ENDPOINTS_ADMIN = {
     "estrutura.painel_aplicar", "estrutura.painel_confirmar_erp",
     # data de corte das notas do ERP em Débitos: decide o que é procurado
     "debitos.erp_corte",
+    # protocolo semanal confirmado: reabrir muda o que o financeiro recebeu
+    "protocolo.painel_reabrir",
 }
 # Módulos inteiros só do admin (página e APIs).
 # painel_vendas: mostra o faturamento, a margem e a venda por operador.

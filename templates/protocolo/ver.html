@@ -1,0 +1,441 @@
+{% extends "base.html" %}
+{% block title %}{{ rel.nome_arquivo }}{% endblock %}
+{% block header_title %}Protocolo de {{ rel.data_fmt }}{% endblock %}
+{% block breadcrumb %}<a href="/">Menu principal</a> · Financeiro · <a href="/protocolo/">Protocolo semanal</a>{% endblock %}
+
+{% block header_actions %}
+{% if rascunho %}
+<button class="btn btn-secondary btn-sm" id="btn-atualizar" onclick="atualizar()">Atualizar do ERP</button>
+<button class="btn btn-secondary btn-sm" onclick="abrirIncluir()">+ Linha sem nota no ERP</button>
+{% endif %}
+<a class="btn btn-secondary btn-sm" href="/protocolo/{{ rel.id }}/excel">Excel</a>
+<a class="btn btn-secondary btn-sm" href="/protocolo/{{ rel.id }}/pdf">PDF</a>
+{% if rascunho %}
+<button class="btn btn-primary btn-sm" onclick="confirmar()">Confirmar protocolo</button>
+{% elif pode_reabrir and perm.admin %}
+<button class="btn btn-secondary btn-sm" onclick="reabrir()">Reabrir</button>
+{% endif %}
+{% endblock %}
+
+{% block extra_head %}
+<style>
+  .situ { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; font-size: 14px;
+    color: var(--ink-2); margin-bottom: 16px; }
+  .situ b { color: var(--ink); font-weight: 500; }
+
+  .nota { display: grid; grid-template-columns: minmax(0, 1.4fr) 84px 112px 236px minmax(120px, 1fr) 150px;
+    gap: 8px 16px; align-items: start; padding: 12px 18px; border-bottom: 1px solid var(--line); }
+  .nota:last-child { border-bottom: 0; }
+  .nota-cab { font-size: 12.5px; color: var(--muted); padding-top: 10px; padding-bottom: 8px; }
+  .emp { font-weight: 600; font-size: 14.5px; overflow-wrap: anywhere; }
+  .emp-sub { font-size: 12.5px; color: var(--muted); margin-top: 2px; display: flex; gap: 6px;
+    flex-wrap: wrap; align-items: center; }
+  .nf { font-family: var(--mono); font-size: 14px; }
+  .val { font-family: var(--mono); font-size: 14.5px; font-weight: 500; text-align: right; }
+  .parc { font-size: 13.5px; display: grid; gap: 2px; }
+  .parc .p { display: flex; gap: 10px; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .parc .p .v { min-width: 96px; text-align: right; }
+  .parc .sem { color: var(--muted); }
+  .parc.aviso, .parc.aviso .sem { color: var(--warning); }
+  .parc .msg { font-family: var(--sans); font-size: 12.5px; color: var(--warning); }
+  .obs input { padding: 7px 10px; font-size: 14px; }
+  .obs .txt { font-size: 14px; color: var(--ink-2); }
+  .acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .acts .btn { width: auto; margin-top: 0; padding: 6px 10px; }
+  .tag-ant { background: var(--accent-soft); color: var(--accent); }
+  .tag-bon { background: var(--success-bg); color: var(--success); }
+  .tag-ed  { background: var(--warning-bg); color: var(--warning); }
+  .tag-verd { background: var(--success-bg); color: var(--success); }
+  .lnk { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer;
+    font: inherit; font-size: 12.5px; font-weight: 500; }
+  .verd { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px 16px; align-items: end; }
+  .verd textarea { font-family: var(--mono); font-size: 14px; min-height: 44px; resize: vertical; }
+  .verd .btn { width: auto; margin-top: 0; }
+  .verd-st { font-size: 13.5px; color: var(--ink-2); margin-top: 8px; }
+  .verd-st .falta { color: var(--warning); }
+  @media (max-width: 599px) { .verd { grid-template-columns: 1fr; } }
+  .salvo { color: var(--success); font-size: 12px; }
+
+  details.extra { margin-bottom: 16px; }
+  details.extra summary { cursor: pointer; font-size: 14px; color: var(--ink-2); padding: 6px 0; }
+  .lin { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; padding: 9px 18px;
+    border-bottom: 1px solid var(--line); font-size: 14px; }
+  .lin:last-child { border-bottom: 0; }
+  .lin .q { color: var(--muted); font-size: 13px; }
+  .lin .btn { width: auto; margin-top: 0; margin-left: auto; }
+
+  /* editor de parcelas (modal) */
+  .pe-linha { display: grid; grid-template-columns: 1fr 1fr 32px; gap: 8px; margin-bottom: 8px; }
+  .pe-linha input { padding: 8px 10px; }
+  .pe-soma { font-size: 13.5px; color: var(--ink-2); margin: 4px 0 10px; }
+  .pe-soma.difere { color: var(--warning); }
+  .pe-dividir { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; padding: 10px;
+    background: var(--surface-2); border-radius: var(--radius-sm); margin-top: 10px; }
+  .pe-dividir label { margin: 0; font-size: 12.5px; }
+  .pe-dividir input { width: 110px; padding: 7px 9px; }
+  .pe-dividir .btn { width: auto; margin-top: 0; }
+  .pe-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+  .pe-acts .btn { width: auto; margin-top: 0; }
+
+  @media (max-width: 899px) {
+    .nota { grid-template-columns: minmax(0, 1fr) auto; }
+    .nota-cab { display: none; }
+    .nf { grid-column: 1; }
+    .val { grid-column: 2; grid-row: 1; }
+    .parc, .obs, .acts { grid-column: 1 / -1; }
+    .acts { justify-content: flex-start; }
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+{% set r = rel.resumo %}
+<div class="situ full">
+  {% if rascunho %}<span class="pill p-parcial">Rascunho</span>
+    <span>Lido do ERP em <b class="num">{{ rel.lido_erp_em or '—' }}</b></span>
+  {% else %}<span class="pill p-quitado">Confirmado</span>
+    <span>por <b>{{ rel.confirmado_por or '—' }}</b> em <b class="num">{{ rel.confirmado_em }}</b></span>
+  {% endif %}
+  <span>semana de <b class="num">{{ rel.semana_rotulo }}</b></span>
+  <span>arquivo <b>{{ rel.nome_arquivo }}</b></span>
+</div>
+<div class="result-box full" id="aviso" style="margin-bottom:16px"><div class="result-value" id="aviso-txt"></div></div>
+
+<div class="resumo full" style="--n:4">
+  <div class="resumo-item"><div class="resumo-rot">Notas</div>
+    <div class="resumo-v">{{ r.notas }}</div>
+    <div class="resumo-sub">{{ r.bonificacoes }} bonificação(ões){% if r.anteriores %} · {{ r.anteriores }} de semana anterior{% endif %}</div></div>
+  <div class="resumo-item"><div class="resumo-rot">Valor das notas</div>
+    <div class="resumo-v">{{ r.total | brl }}</div><div class="resumo-sub">soma do valor total</div></div>
+  <div class="resumo-item"><div class="resumo-rot">A pagar</div>
+    <div class="resumo-v v-danger">{{ r.a_pagar | brl }}</div><div class="resumo-sub">{{ r.parcelas }} parcela(s)</div></div>
+  <div class="resumo-item"><div class="resumo-rot">Para conferir</div>
+    <div class="resumo-v {{ '' if r.avisos else 'v-zero' }}">{{ r.avisos }}</div>
+    <div class="resumo-sub">sem parcela ou parcelas que não somam a nota</div></div>
+</div>
+
+{% if rel.abertas %}
+<details class="extra full">
+  <summary>{{ rel.abertas | length }} nota(s) ainda aberta(s) no ERP — entram quando forem fechadas</summary>
+  <div class="card card-flush full" style="margin-top:8px">
+    {% for a in rel.abertas %}
+    <div class="lin"><b>{{ a.empresa }}</b><span class="num">NF {{ a.numero }} · {{ a.valor | brl }}</span>
+      <span class="q">entrada {{ a.entrada_fmt }}</span></div>
+    {% endfor %}
+  </div>
+</details>
+{% endif %}
+
+{% set vd = rel.verduras %}
+<div class="card full">
+  <div class="card-title">Notas de verdura (ficam no topo)</div>
+  {% if rascunho %}
+  <div class="verd">
+    <div>
+      <label for="verduras" style="margin-top:0">Números das notas, na ordem em que devem aparecer</label>
+      <textarea id="verduras" rows="2" placeholder="Ex.: 4840 5407 8156 485353" spellcheck="false">{{ vd.texto }}</textarea>
+    </div>
+    <button class="btn btn-primary btn-sm" onclick="salvarVerduras()">Salvar</button>
+  </div>
+  {% elif vd.lista %}
+  <p class="num" style="font-size:14px">{{ vd.texto }}</p>
+  {% else %}
+  <p class="verd-st">Nenhuma nota de verdura marcada.</p>
+  {% endif %}
+  {% if vd.lista %}
+  <div class="verd-st">{{ vd.no_topo }} de {{ vd.lista | length }} no topo do protocolo.
+    {% if vd.nao_encontradas %}<span class="falta">Não estão neste protocolo: <span class="num">{{ vd.nao_encontradas | join(", ") }}</span>
+      (nota ainda aberta no ERP, adiada ou número errado).</span>{% endif %}</div>
+  {% endif %}
+</div>
+
+{% for sec in rel.secoes %}{% if sec.itens %}
+<div class="card card-flush full">
+  <div class="card-head">
+    <span class="ttl">{{ sec.titulo }}</span>
+    <span class="hint">{{ sec.itens | length }} nota(s) · <span class="num">{{ sec.itens | sum(attribute='valor') | brl }}</span></span>
+  </div>
+  <div class="nota nota-cab"><span>Empresa</span><span>Nº da nota</span><span style="text-align:right">Valor da nota</span>
+    <span>Parcelas</span><span>Observação</span><span></span></div>
+  {% for it in sec.itens %}
+  <div class="nota" id="item-{{ it.id }}">
+    <div>
+      <div class="emp">{{ it.empresa }}</div>
+      <div class="emp-sub">
+        <span class="num">entrada {{ it.entrada_fmt }}</span>
+        {% if it.semana_anterior %}<span class="tag tag-ant">Semana anterior</span>{% endif %}
+        {% if it.categoria == 'bonificacao' %}<span class="tag tag-bon">Bonificação</span>{% endif %}
+        {% if it.origem == 'manual' %}<span class="tag">Sem nota no ERP</span>{% endif %}
+        {% if it.sem_nf %}<span class="tag">Ajuste de entrada (sem NF)</span>{% endif %}
+        {% if it.outra_entrada %}<span class="tag">Outra entrada (tipo {{ it.tipo_nf }})</span>{% endif %}
+        {% if it.parcelas_editadas and it.origem == 'erp' %}<span class="tag tag-ed">Parcelas corrigidas</span>{% endif %}
+        {% if it.verdura %}<span class="tag tag-verd">Verdura</span>{% endif %}
+        {% if it.movida %}<span class="tag tag-ed">Movida à mão</span>{% endif %}
+        {% if rascunho and not it.verdura %}
+        <button class="lnk" onclick="mover({{ it.id }}, '{{ 'geral' if sec.chave == 'uso_consumo' else 'uso_consumo' }}')">{{ 'Mover para notas da semana' if sec.chave == 'uso_consumo' else 'Mover para uso e consumo' }}</button>
+        {% endif %}
+      </div>
+    </div>
+    <div class="nf">{{ it.numero }}</div>
+    <div class="val">{{ it.valor | brl }}</div>
+    <div class="parc {{ 'aviso' if (it.sem_parcela or it.soma_difere) else '' }}">
+      {% for p in it.parcelas %}
+      <div class="p"><span>{{ loop.index }}/{{ it.n_parcelas }}</span><span class="v">{{ p.valor | brl }}</span><span>{{ p.venc_fmt }}</span></div>
+      {% else %}
+      <span class="sem">-- {% if it.sem_parcela %}sem parcela no ERP{% endif %}</span>
+      {% endfor %}
+      {% if it.soma_difere %}<span class="msg">parcelas somam {{ it.soma_parcelas | brl }}</span>{% endif %}
+    </div>
+    <div class="obs">
+      {% if rascunho %}
+      <input type="text" value="{{ it.obs or '' }}" maxlength="200" placeholder="Observação"
+             aria-label="Observação de {{ it.empresa }} {{ it.numero }}"
+             data-item="{{ it.id }}" data-orig="{{ it.obs or '' }}" onchange="salvarObs(this)">
+      {% else %}<span class="txt">{{ it.obs or '' }}</span>{% endif %}
+    </div>
+    <div class="acts">
+      {% if rascunho %}
+      <button class="btn btn-secondary btn-sm" onclick='abrirParcelas({{ it.id }}, {{ it.parcelas | tojson }}, {{ it.valor }}, {{ it.parcelas_editadas | tojson }}, {{ (it.origem == "erp") | tojson }}, {{ (it.empresa ~ " · NF " ~ it.numero) | tojson }})'>Parcelas</button>
+      {% if it.origem == 'erp' %}
+      <button class="btn btn-secondary btn-sm" onclick="adiar({{ it.id }})" title="Tira deste protocolo; entra no próximo">Adiar</button>
+      {% else %}
+      <button class="btn btn-secondary btn-sm" onclick="excluir({{ it.id }})">Excluir</button>
+      {% endif %}
+      {% endif %}
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}{% endfor %}
+{% if not rel.itens %}
+<div class="card full"><div class="empty-state">Nenhuma nota neste protocolo.{% if rascunho %} Use "Atualizar do ERP" depois de fechar as notas no RADGe.{% endif %}</div></div>
+{% endif %}
+
+{% if rel.adiados %}
+<details class="extra full">
+  <summary>{{ rel.adiados | length }} nota(s) adiada(s) — vão para o próximo protocolo</summary>
+  <div class="card card-flush full" style="margin-top:8px">
+    {% for it in rel.adiados %}
+    <div class="lin"><b>{{ it.empresa }}</b><span class="num">NF {{ it.numero }} · {{ it.valor | brl }}</span>
+      {% if rascunho %}<button class="btn btn-secondary btn-sm" onclick="adiar({{ it.id }}, true)">Voltar para este</button>{% endif %}</div>
+    {% endfor %}
+  </div>
+</details>
+{% endif %}
+
+<!-- Modal: parcelas -->
+<div class="modal-overlay" id="modal-parc" onclick="fecharSeFundo(event,'modal-parc')">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="pe-titulo">
+    <div class="modal-head">
+      <div class="modal-title" id="pe-titulo">Parcelas</div>
+      <button class="modal-close" onclick="fecharModal('modal-parc')" aria-label="Fechar">&times;</button>
+    </div>
+    <div class="modal-body">
+      <p id="pe-nota" style="font-size:14px;color:var(--ink-2);margin-bottom:12px"></p>
+      <div id="pe-editor"></div>
+      <div class="result-box error" id="msg-pe" style="margin-top:12px"><div class="result-value error" id="msg-pe-txt"></div></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" id="pe-erp" onclick="voltarErp()">Usar as do ERP</button>
+      <button class="btn btn-secondary" onclick="fecharModal('modal-parc')">Cancelar</button>
+      <button class="btn btn-primary" onclick="salvarParcelas()">Salvar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: linha sem nota no ERP -->
+<div class="modal-overlay" id="modal-inc" onclick="fecharSeFundo(event,'modal-inc')">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="inc-titulo">
+    <div class="modal-head">
+      <div class="modal-title" id="inc-titulo">Linha sem nota no ERP</div>
+      <button class="modal-close" onclick="fecharModal('modal-inc')" aria-label="Fechar">&times;</button>
+    </div>
+    <div class="modal-body">
+      <p style="font-size:14px;color:var(--ink-2)">Para o que vai no protocolo sem nota lançada no ERP (um pedido, uma nota que ainda não chegou).</p>
+      <label for="inc-empresa">Empresa <em>*</em></label>
+      <input type="text" id="inc-empresa" maxlength="80">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <div><label for="inc-numero">Nº da nota <em>*</em></label><input type="text" id="inc-numero" placeholder="ou PEDIDO" maxlength="30"></div>
+        <div><label for="inc-valor">Valor <em>*</em></label><input type="text" id="inc-valor" class="num" inputmode="decimal" placeholder="0,00"></div>
+      </div>
+      <label for="inc-cat">Tipo</label>
+      <select id="inc-cat">{% for k, v in categorias.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
+      <label>Parcelas</label>
+      <div id="inc-editor"></div>
+      <label for="inc-obs">Observação</label>
+      <input type="text" id="inc-obs" maxlength="200">
+      <div class="result-box error" id="msg-inc" style="margin-top:12px"><div class="result-value error" id="msg-inc-txt"></div></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="fecharModal('modal-inc')">Cancelar</button>
+      <button class="btn btn-primary" onclick="salvarIncluir()">Incluir</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+const PID = {{ rel.id }};
+const fmtBRL = v => Number(v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const brDia = iso => iso ? iso.split("-").reverse().join("/") : "";
+const lerValor = s => { s = String(s || "").replace(/[R$\s]/g, ""); if (s.includes(",")) s = s.replace(/\./g, "").replace(",", "."); return Number(s); };
+
+function avisar(texto, erro) {
+  const el = document.getElementById("aviso");
+  el.classList.toggle("error", !!erro);
+  el.querySelector(".result-value").classList.toggle("error", !!erro);
+  document.getElementById("aviso-txt").textContent = texto;
+  el.classList.add("show");
+}
+async function enviar(url, dados) {
+  try { return await postJSON(url, dados || {}); }
+  catch (e) { return { ok: false, erro: "O servidor não respondeu. Tente de novo." }; }
+}
+
+// ── Editor de parcelas (o mesmo no modal de parcelas e no de inclusão) ──
+function editorParcelas(alvo, parcelas, valorNota) {
+  const el = document.getElementById(alvo);
+  el.dataset.valor = valorNota || "";
+  el.innerHTML = `<div class="pe-linhas"></div>
+    <div class="pe-soma"></div>
+    <div class="pe-acts"><button class="btn btn-secondary btn-sm" type="button" data-acao="mais">+ Parcela</button></div>
+    <div class="pe-dividir">
+      <label>Dividir em<input type="number" min="1" max="24" value="3" data-d="n"></label>
+      <label>1º vencimento<input type="text" class="num" placeholder="DD/MM/AAAA" data-d="venc"></label>
+      <label>A cada (dias)<input type="number" min="1" max="120" value="30" data-d="dias"></label>
+      <button class="btn btn-secondary btn-sm" type="button" data-acao="dividir">Dividir o valor</button>
+    </div>`;
+  const linhas = el.querySelector(".pe-linhas");
+  const linha = (p) => {
+    const d = document.createElement("div");
+    d.className = "pe-linha";
+    d.innerHTML = `<input type="text" class="num" inputmode="decimal" placeholder="Valor" aria-label="Valor da parcela">
+      <input type="text" class="num" placeholder="DD/MM/AAAA" aria-label="Vencimento">
+      <button class="btn-lixo" type="button" title="Tirar parcela" aria-label="Tirar parcela">&times;</button>`;
+    const [v, venc] = d.querySelectorAll("input");
+    if (p) { v.value = Number(p.valor).toFixed(2).replace(".", ","); venc.value = brDia(p.venc); }
+    d.querySelector("button").onclick = () => { d.remove(); soma(); };
+    v.oninput = soma;
+    linhas.appendChild(d);
+  };
+  const soma = () => {
+    const tot = [...linhas.querySelectorAll(".pe-linha")].reduce((s, d) => s + (lerValor(d.querySelector("input").value) || 0), 0);
+    const nota = Number(el.dataset.valor || 0);
+    const s = el.querySelector(".pe-soma");
+    const n = linhas.children.length;
+    s.textContent = n ? `${n} parcela(s) somando ${fmtBRL(tot)}` + (nota ? ` · nota ${fmtBRL(nota)}` : "") : "Sem parcela: sai \"--\" no protocolo.";
+    s.classList.toggle("difere", !!(n && nota && Math.abs(tot - nota) > 0.05));
+  };
+  (parcelas || []).forEach(linha);
+  el.querySelector('[data-acao="mais"]').onclick = () => { linha(null); soma(); };
+  el.querySelector('[data-acao="dividir"]').onclick = () => {
+    const n = Number(el.querySelector('[data-d="n"]').value);
+    const venc = el.querySelector('[data-d="venc"]').value.trim();
+    const dias = Number(el.querySelector('[data-d="dias"]').value);
+    const nota = alvo === "inc-editor" ? lerValor(document.getElementById("inc-valor").value) : Number(el.dataset.valor);
+    const m = venc.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if (!n || !m || !nota) { alert("Informe o número de parcelas, o 1º vencimento (DD/MM/AAAA) e o valor da nota."); return; }
+    const centavos = Math.round(nota * 100), base = Math.floor(centavos / n);
+    linhas.innerHTML = "";
+    for (let i = 0; i < n; i++) {
+      const d = new Date(+m[3], +m[2] - 1, +m[1] + i * dias);
+      const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      const c = i === 0 ? centavos - base * (n - 1) : base;       // o centavo que sobra vai na 1ª
+      linha({ valor: c / 100, venc: iso });
+    }
+    soma();
+  };
+  soma();
+}
+function lerEditor(alvo) {
+  return [...document.querySelectorAll(`#${alvo} .pe-linha`)].map(d => {
+    const [v, venc] = d.querySelectorAll("input");
+    return { valor: v.value, venc: venc.value };
+  });
+}
+
+let _item = null;
+function abrirParcelas(id, parcelas, valor, editadas, doErp, rotulo) {
+  _item = id;
+  document.getElementById("pe-nota").textContent = rotulo + " · " + fmtBRL(valor);
+  document.getElementById("pe-erp").hidden = !(doErp && editadas);
+  document.getElementById("msg-pe").classList.remove("show");
+  editorParcelas("pe-editor", parcelas, valor);
+  abrirModal("modal-parc");
+}
+async function salvarParcelas() {
+  const r = await enviar(`/protocolo/painel/item/${_item}/parcelas`, { parcelas: lerEditor("pe-editor") });
+  if (r.ok) location.reload();
+  else { document.getElementById("msg-pe-txt").textContent = r.erro || r.msg; document.getElementById("msg-pe").classList.add("show"); }
+}
+async function voltarErp() {
+  const r = await enviar(`/protocolo/painel/item/${_item}/parcelas`, { do_erp: true });
+  if (r.ok) location.reload(); else alert(r.erro || r.msg);
+}
+
+function abrirIncluir() {
+  ["inc-empresa", "inc-numero", "inc-valor", "inc-obs"].forEach(i => document.getElementById(i).value = "");
+  document.getElementById("msg-inc").classList.remove("show");
+  editorParcelas("inc-editor", [], 0);
+  abrirModal("modal-inc");
+  setTimeout(() => document.getElementById("inc-empresa").focus(), 50);
+}
+async function salvarIncluir() {
+  const g = id => document.getElementById(id).value;
+  const r = await enviar(`/protocolo/painel/${PID}/incluir`, {
+    empresa: g("inc-empresa"), numero: g("inc-numero"), valor: g("inc-valor"),
+    categoria: g("inc-cat"), obs: g("inc-obs"), parcelas: lerEditor("inc-editor") });
+  if (r.ok) location.reload();
+  else { document.getElementById("msg-inc-txt").textContent = r.erro || r.msg; document.getElementById("msg-inc").classList.add("show"); }
+}
+
+async function salvarObs(inp) {
+  const r = await enviar(`/protocolo/painel/item/${inp.dataset.item}/obs`, { obs: inp.value });
+  if (r.ok) {
+    inp.dataset.orig = inp.value;
+    const ok = document.createElement("span");
+    ok.className = "salvo"; ok.textContent = "salvo";
+    inp.after(ok); setTimeout(() => ok.remove(), 1500);
+  } else { avisar(r.erro || r.msg, true); inp.value = inp.dataset.orig; }
+}
+async function salvarVerduras() {
+  const r = await enviar(`/protocolo/painel/${PID}/verduras`, { texto: document.getElementById("verduras").value });
+  if (r.ok) { sessionStorage.setItem("protocolo-aviso", r.msg); location.reload(); } else avisar(r.erro || r.msg, true);
+}
+async function mover(id, secao) {
+  const r = await enviar(`/protocolo/painel/item/${id}/mover`, { secao });
+  if (r.ok) { sessionStorage.setItem("protocolo-aviso", r.msg); location.reload(); } else avisar(r.erro || r.msg, true);
+}
+async function adiar(id, desfazer) {
+  const r = await enviar(`/protocolo/painel/item/${id}/adiar`, { desfazer: !!desfazer });
+  if (r.ok) location.reload(); else avisar(r.erro || r.msg, true);
+}
+async function excluir(id) {
+  if (!confirm("Excluir esta linha do protocolo?")) return;
+  const r = await enviar(`/protocolo/painel/item/${id}/excluir`);
+  if (r.ok) location.reload(); else avisar(r.erro || r.msg, true);
+}
+async function atualizar() {
+  const b = document.getElementById("btn-atualizar");
+  b.disabled = true; b.textContent = "Lendo o ERP…";
+  const r = await enviar(`/protocolo/painel/${PID}/atualizar`);
+  if (r.ok) { sessionStorage.setItem("protocolo-aviso", r.msg); location.reload(); }
+  else { b.disabled = false; b.textContent = "Atualizar do ERP"; avisar(r.erro || r.msg, true); }
+}
+async function confirmar() {
+  if (!confirm("Confirmar o protocolo? Depois de confirmado ele não muda, e as notas lançadas depois entram no da semana que vem.")) return;
+  const r = await enviar(`/protocolo/painel/${PID}/confirmar`);
+  if (r.ok) { sessionStorage.setItem("protocolo-aviso", r.msg); location.reload(); } else avisar(r.erro || r.msg, true);
+}
+async function reabrir() {
+  if (!confirm("Reabrir este protocolo como rascunho?")) return;
+  const r = await enviar(`/protocolo/painel/${PID}/reabrir`);
+  if (r.ok) location.reload(); else avisar(r.erro || r.msg, true);
+}
+try {
+  const m = sessionStorage.getItem("protocolo-aviso");
+  if (m) { avisar(m); sessionStorage.removeItem("protocolo-aviso"); }
+} catch (e) {}
+</script>
+{% endblock %}

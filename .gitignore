@@ -18,6 +18,7 @@ dados/estrutura.db
 dados/cotacao.db
 dados/compras.db
 dados/painel_vendas.db
+dados/protocolo.db
 dados/reclassificacao.db-wal
 dados/reclassificacao.db-shm
 dados/secret.key

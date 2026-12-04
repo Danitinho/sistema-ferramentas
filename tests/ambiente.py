@@ -95,9 +95,9 @@ class Ambiente:
             perdas.BANCO = self.caminho("perdas.db")
         except ImportError:
             pass
-        from scripts import cotacao, compras, painel_vendas
+        from scripts import cotacao, compras, painel_vendas, protocolo
         for mod, nome in ((cotacao, "cotacao.db"), (compras, "compras.db"),
-                          (painel_vendas, "painel_vendas.db")):
+                          (painel_vendas, "painel_vendas.db"), (protocolo, "protocolo.db")):
             mod.DADOS_DIR = self.dados
             mod.BANCO = self.caminho(nome)
 

@@ -1,0 +1,130 @@
+{% extends "base.html" %}
+{% block title %}Protocolo semanal{% endblock %}
+{% block header_title %}Protocolo semanal{% endblock %}
+{% block breadcrumb %}<a href="/">Menu principal</a> · Financeiro{% endblock %}
+
+{% block extra_head %}
+<style>
+  .abrir { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px 24px; }
+  .abrir .sem { font-size: 22px; font-weight: 600; letter-spacing: -.01em; }
+  .abrir .sub { font-size: 14px; color: var(--ink-2); margin-top: 2px; max-width: 60ch; }
+  .abrir .acao { margin-left: auto; display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
+  .abrir .acao .btn { width: auto; margin-top: 0; }
+  .desde { display: flex; flex-direction: column; gap: 4px; }
+  .desde span { font-size: 12.5px; color: var(--muted); }
+  .desde input { width: 150px; padding: 9px 11px; }
+
+  .prot-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px 18px;
+    align-items: center; padding: 13px 18px; border-bottom: 1px solid var(--line); }
+  .prot-row:last-child { border-bottom: 0; }
+  .prot-nome { font-weight: 600; text-decoration: none; color: var(--ink); }
+  .prot-nome:hover { color: var(--accent); }
+  .prot-sub { font-size: 13px; color: var(--muted); }
+  .prot-v { text-align: right; }
+  .prot-v .num { font-size: 15px; font-weight: 500; }
+  .prot-acts { display: flex; gap: 6px; }
+  .prot-acts .btn { width: auto; margin-top: 0; }
+  @media (max-width: 599px) {
+    .prot-row { grid-template-columns: 1fr; }
+    .prot-v { text-align: left; }
+    .abrir .acao { margin-left: 0; }
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="card full">
+  <div class="card-title">Gerar o protocolo</div>
+  {% if rascunho %}
+  <div class="abrir">
+    <div>
+      <div class="sem num">{{ rascunho.semana_rotulo }}</div>
+      <div class="sub">O protocolo de {{ rascunho.data_fmt }} está em rascunho. Confirme-o antes de
+        gerar o próximo: as notas que ficarem de fora entram no seguinte.</div>
+    </div>
+    <div class="acao"><a class="btn btn-primary" href="/protocolo/{{ rascunho.id }}">Abrir o rascunho</a></div>
+  </div>
+  {% elif not erp_ok %}
+  <p class="prot-sub">O ERP não está configurado (Sistema · Dados do ERP). O protocolo lê as notas de lá.</p>
+  {% elif not semanas %}
+  <p class="prot-sub">O protocolo desta semana já foi confirmado. As notas lançadas depois entram no da semana que vem.</p>
+  {% else %}
+  <div class="abrir">
+    <div>
+      <div class="sub">Notas de compra, bonificação e uso e consumo fechadas no ERP até o sábado,
+        com as parcelas do contas a pagar. Nota lançada depois de um protocolo confirmado entra
+        no seguinte.</div>
+    </div>
+    <div class="acao">
+      <label class="desde" style="margin:0"><span>Semana</span>
+        <select id="semana" style="width:auto;padding:9px 11px">
+          {% for s in semanas %}<option value="{{ s.sabado }}" data-segunda="{{ s.segunda }}" {% if s.padrao %}selected{% endif %}>{{ s.rotulo }} · {{ s.semana }}</option>{% endfor %}
+        </select>
+      </label>
+      {% if not inicio %}
+      <label class="desde" style="margin:0"><span>Pegar notas a partir de</span>
+        <input type="text" id="desde" class="num" inputmode="numeric" aria-label="Pegar notas a partir de">
+      </label>
+      {% endif %}
+      <button class="btn btn-primary" id="btn-gerar" onclick="gerar()">Gerar o protocolo</button>
+    </div>
+  </div>
+  {% if not inicio %}
+  <p class="fhelp" style="margin-top:10px">Só no primeiro protocolo: nota com entrada antes desta
+    data nunca entra. Use o dia seguinte ao último protocolo feito à mão.</p>
+  {% endif %}
+  {% endif %}
+  <div class="result-box error" id="msg" style="margin-top:12px"><div class="result-value error" id="msg-txt"></div></div>
+</div>
+
+<div class="card card-flush full">
+  <div class="card-head">
+    <span class="ttl">Protocolos</span>
+    <span class="hint">{{ protocolos | length }} no total</span>
+  </div>
+  {% for p in protocolos %}
+  <div class="prot-row">
+    <div>
+      <a class="prot-nome" href="/protocolo/{{ p.id }}">{{ p.nome_arquivo }}</a>
+      <div class="prot-sub">semana de {{ p.semana_rotulo }} ·
+        {% if p.situacao == 'confirmado' %}confirmado por {{ p.confirmado_por or '—' }} em {{ p.confirmado_fmt }}{% else %}<span class="pill p-parcial">Rascunho</span>{% endif %}</div>
+    </div>
+    <div class="prot-v"><span class="num">{{ p.total | brl }}</span><div class="prot-sub">{{ p.notas }} nota(s)</div></div>
+    <div class="prot-acts">
+      <a class="btn btn-secondary btn-sm" href="/protocolo/{{ p.id }}/pdf">PDF</a>
+      <a class="btn btn-secondary btn-sm" href="/protocolo/{{ p.id }}/excel">Excel</a>
+    </div>
+  </div>
+  {% else %}
+  <div class="empty-state">Nenhum protocolo ainda.</div>
+  {% endfor %}
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+// No 1º protocolo, "a partir de" começa na segunda da semana escolhida.
+(function () {
+  const sel = document.getElementById("semana"), desde = document.getElementById("desde");
+  if (!sel || !desde) return;
+  const pinta = () => { desde.value = sel.selectedOptions[0].dataset.segunda.split("-").reverse().join("/"); };
+  sel.addEventListener("change", pinta); pinta();
+})();
+
+async function gerar() {
+  const b = document.getElementById("btn-gerar");
+  const msg = document.getElementById("msg");
+  msg.classList.remove("show");
+  b.disabled = true; b.textContent = "Lendo o ERP…";
+  const desde = document.getElementById("desde");
+  let r;
+  try { r = await postJSON("/protocolo/painel/gerar", { desde: desde ? desde.value : "",
+                                                        semana: document.getElementById("semana").value }); }
+  catch (e) { r = { ok: false, erro: "O servidor não respondeu. Tente de novo." }; }
+  if (r.ok && r.id) { location.href = "/protocolo/" + r.id; return; }
+  b.disabled = false; b.textContent = "Gerar o protocolo";
+  document.getElementById("msg-txt").textContent = r.erro || r.msg;
+  msg.classList.add("show");
+}
+</script>
+{% endblock %}

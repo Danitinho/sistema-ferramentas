@@ -35,7 +35,9 @@ Ferramentas atuais, agrupadas por setor:
   compra** (seção 27).
 - **Loja:** lote e vencimento.
 - **Financeiro:** débitos, pagamentos e alocações (acompanhamento de quitação
-  NF-a-NF, com as notas de vencido e bonificação achadas no ERP para conferir) e o **painel de vendas** ao vivo (seção 28, só admin).
+  NF-a-NF, com as notas de vencido e bonificação achadas no ERP para
+  conferir), o **painel de vendas** ao vivo (seção 28, só admin) e o
+  **protocolo semanal** das notas de entrada com as parcelas (seção 29).
 - **Sistema:** login/usuários, backup/restauração, o certificado do HTTPS e a
   identificação da loja (nome na barra e nos PDFs, só admin).
 
@@ -144,6 +146,7 @@ sistema_ferramentas_refatorado/
 │   ├── compras.py             # histórico de compras (espelho das notas do ERP)
 │   ├── painel_vendas.py / painel_vendas_routes.py  # painel de vendas ao vivo (seção 28)
 │   ├── marca.py               # marca Lastro + nome da loja cliente (config do sistema.db)
+│   ├── protocolo.py / protocolo_pdf.py / protocolo_routes.py  # protocolo semanal (seção 29)
 │   └── certificado.py / certificado_routes.py  # CA da loja + /certificado (seção 21)
 │
 ├── templates/             # CAMADA DE VIEW (Jinja2, todas estendem base.html)
@@ -219,6 +222,7 @@ MODULOS = [
     ("scripts.estrutura_routes",  "estrutura_bp"),    # /estrutura (seção 25)
     ("scripts.cotacao_routes",    "cotacao_bp"),      # /cotacao (seção 27)
     ("scripts.painel_vendas_routes", "painel_vendas_bp"),  # /painel-vendas (seção 28)
+    ("scripts.protocolo_routes",  "protocolo_bp"),    # /protocolo (seção 29)
 ]
 ```
 Ao adicionar um módulo novo, some uma entrada aqui — **não** volte a importar o
@@ -254,6 +258,7 @@ referências "seção N" espalhadas pelo texto seguem esta tabela:
 | 25 | Estrutura merceológica editável | `docs/estrutura.md` |
 | 27 | Cotação de compra + histórico de compras do ERP | `docs/cotacao.md` |
 | 28 | Painel de vendas ao vivo (cupons do caixa do ERP, só admin) | `docs/painel-vendas.md` |
+| 29 | Protocolo semanal (notas da semana + parcelas, PDF/Excel) | `docs/protocolo.md` |
 
 Ao documentar algo novo: o detalhe vai no `docs/` do módulo; aqui só entra o
 que vale para o projeto inteiro (e uma linha na tabela, se for módulo novo).
@@ -283,6 +288,7 @@ Não há um banco único. Cada módulo persiste de um jeito:
 | Cotações de compra (seção 27) | `dados/cotacao.db` | SQLite |
 | Histórico de compras (espelho das notas do ERP) | `dados/compras.db` | SQLite |
 | Cupons do caixa para o painel de vendas (espelho do ERP) | `dados/painel_vendas.db` | SQLite |
+| Protocolos semanais (notas protocoladas, observações, parcelas corrigidas) | `dados/protocolo.db` | SQLite |
 | Semente da estrutura (versionada; só lida quando o banco nasce) | `dados/estrutura_grupos.json` | JSON |
 | Backups           | `backups/<banco>/*.db`        | cópias SQLite datadas |
 | Uploads temporários | `uploads/`                  | arquivos soltos |
@@ -420,7 +426,7 @@ netsh advfirewall firewall add rule name="SistemaFerramentas HTTPS" dir=in actio
 ## 22. Testes automatizados (`tests/`)
 
 `python -m unittest discover -s tests -t .` — stdlib, sem dependência nova,
-~30 s, 140 testes (04/12/2026).
+~30 s, 157 testes (04/12/2026).
 - **`tests/ambiente.py`** monta o app com TODOS os bancos numa pasta
   temporária (troca `BANCO`/`DADOS_DIR` de cada módulo, a `FilaBanco` e o
   `BancoAgente`, as pastas das placas, a do backup e a do certificado) ANTES de
@@ -483,6 +489,8 @@ netsh advfirewall firewall add rule name="SistemaFerramentas HTTPS" dir=in actio
 - **Notas do ERP em Débitos** (`docs/modulos-e-rotas.md`): nada vira débito
   ou bonificação sem uma pessoa registrar; vencido = tipo 3 com `FECHADO = 2`,
   bonificação = 1910/2910; só a partir da data de corte (só admin muda).
+- **Protocolo semanal** (`docs/protocolo.md`): só nota FECHADA; nota já num
+  protocolo não entra em outro (a não ser adiada); confirmado não muda.
 - **Painel de vendas** (`docs/painel-vendas.md`): venda = `Fechado = 2` e
   `CodTipoVenda = 1`, valor = `TotalOrc − Desconto`; o ERP só é lido por DIA
   (pela `Data`), e hoje só enquanto alguém está com o painel aberto. Produto é
