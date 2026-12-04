@@ -26,6 +26,8 @@ Convenções da página (todas as tabelas obedecem):
 """
 import os
 
+from scripts import marca
+
 try:
     from reportlab.lib import colors
     from reportlab.lib.enums import TA_CENTER, TA_RIGHT
@@ -459,7 +461,7 @@ def documento(destino, titulo, assunto=""):
         destino, pagesize=A4,
         leftMargin=MARGEM_X, rightMargin=MARGEM_X,
         topMargin=MARGEM_TOPO, bottomMargin=MARGEM_BASE,
-        title=titulo, author="Sistema de Ferramentas", subject=assunto or titulo)
+        title=titulo, author=marca.PRODUTO, subject=assunto or titulo)
 
 
 def construir(destino, story, titulo, rodape_esq, gerado_em, assunto=""):

@@ -44,7 +44,7 @@ from agente.entradas import DriverEntradas, _data, _int
 from agente.servidor import Cliente, ErroServidor, TokenInvalido
 from agente.tecla_esc import esc_segurado
 
-VERSAO = "1.7"
+VERSAO = "1.8"
 PASTA = os.path.dirname(os.path.abspath(__file__))
 
 

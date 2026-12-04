@@ -1,0 +1,15 @@
+{# A marca do Lastro: um "L" de peças empilhadas, como caixas numa prateleira;
+   a peça dourada no alto é o único toque quente e fica só aqui, nunca na
+   interface. Cores pelos tokens de base.html (--brand, --on-brand,
+   --marca-ouro), então acompanha os dois temas. Desenhada no grid de 32 px:
+   continua legível a 16 px. O favicon (base.html) é esta mesma figura com as
+   cores do tema claro cravadas — ícone de aba não lê variável CSS. #}
+{% macro marca_svg(tam=28, classe="logo-mark") -%}
+<svg class="{{ classe }}" width="{{ tam }}" height="{{ tam }}" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+  <rect width="32" height="32" rx="7" fill="var(--brand)"/>
+  <rect x="8" y="7" width="4.5" height="18" rx="1" fill="var(--on-brand)"/>
+  <rect x="8" y="20.5" width="16" height="4.5" rx="1" fill="var(--on-brand)"/>
+  <rect x="14.5" y="14" width="9.5" height="4.5" rx="1" fill="var(--on-brand)" opacity=".72"/>
+  <rect x="14.5" y="7.5" width="5" height="4.5" rx="1" fill="var(--marca-ouro)"/>
+</svg>
+{%- endmacro %}

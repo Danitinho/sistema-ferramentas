@@ -1,43 +1,49 @@
 {% extends "base.html" %}
-{% block title %}Primeiro acesso — Sistema de Ferramentas{% endblock %}
+{% from "_marca.html" import marca_svg %}
+{% block title %}Primeiro acesso · Lastro{% endblock %}
 
 {% block header %}{% endblock %}
 
 {% block extra_head %}
 <style>
-  main { max-width: 520px; padding-top: clamp(24px, 8vh, 80px); }
-  .setup-card { border: 1px solid var(--line); border-radius: 20px; overflow: hidden;
-    background: var(--surface); box-shadow: 0 30px 70px -40px rgba(0,0,0,.5); }
-  .setup-head { padding: clamp(24px,4vw,34px) clamp(24px,4vw,34px) 20px;
-    background: radial-gradient(420px 220px at 15% 120%, var(--glow), transparent 60%), var(--surface-2);
+  main { max-width: 520px; padding-top: clamp(24px, 9vh, 96px); }
+  .setup-card { background: var(--surface); border: 1px solid var(--line);
+    border-radius: var(--radius); overflow: hidden; }
+  .setup-head { padding: clamp(22px, 4vw, 32px); background: var(--surface-2);
     border-bottom: 1px solid var(--line); }
-  .logo-inline { display: flex; align-items: center; gap: 10px; font-weight: 800;
-    letter-spacing: -.02em; font-size: 14.5px; }
-  .logo-inline .mk { width: 28px; height: 28px; border-radius: 8px; background: var(--amber-btn);
-    color: var(--amber-ink); display: flex; align-items: center; justify-content: center;
-    font-weight: 900; font-size: 13px; box-shadow: 0 4px 14px -4px var(--glow); }
-  .logo-inline span { color: var(--muted); font-weight: 600; }
-  .setup-head h3 { font-size: 1.4rem; font-weight: 800; letter-spacing: -.02em; margin-top: 16px; }
-  .setup-head p { font-size: 13px; color: var(--muted); margin-top: 4px; }
-  .setup-body { padding: clamp(22px,4vw,30px); }
+  .wm { display: flex; align-items: center; gap: 10px; font-size: 22px; font-weight: 600;
+    letter-spacing: -.02em; line-height: 1; }
+  .setup-head h1 { font-size: 20px; font-weight: 600; letter-spacing: -.01em; margin-top: 22px; }
+  .setup-head p { font-size: 14px; color: var(--ink-2); margin-top: 4px; }
+  .setup-body { padding: clamp(22px, 4vw, 32px); }
+  .grupo { font-size: 13.5px; font-weight: 500; color: var(--muted); border-top: 2px solid var(--ink);
+    padding-top: 6px; margin: 26px 0 4px; }
+  .grupo:first-child { margin-top: 0; }
 </style>
 {% endblock %}
 
 {% block content %}
 <div class="setup-card">
   <div class="setup-head">
-    <div class="logo-inline"><span class="mk">SF</span>Sistema <span>·&nbsp;Ferramentas</span></div>
-    <h3>Primeiro acesso</h3>
-    <p>Nenhum usuário cadastrado ainda. Crie o administrador do sistema.</p>
+    <div class="wm">{{ marca_svg(30, "") }}{{ marca.produto }}</div>
+    <h1>Primeiro acesso</h1>
+    <p>Nenhum usuário cadastrado ainda. Diga de qual loja é este escritório e crie o administrador.</p>
   </div>
   <div class="setup-body">
     <form method="post" action="/setup">
-      <label>Nome</label>
-      <input type="text" name="nome" autocomplete="name" placeholder="Como você quer aparecer no sistema">
-      <label>Usuário <em>*</em></label>
-      <input type="text" name="usuario" autocomplete="username" autofocus required>
-      <label>Senha <em>*</em></label>
-      <input type="password" name="senha" autocomplete="new-password" required>
+      <div class="grupo">Loja</div>
+      <label for="setup-loja">Nome da loja</label>
+      <input type="text" id="setup-loja" name="loja" maxlength="60" autofocus value="{{ loja or '' }}"
+             placeholder="Como a loja aparece na barra e nos relatórios">
+      <div class="fhelp">Dá para mudar depois em Sistema · Identificação da loja.</div>
+
+      <div class="grupo">Administrador</div>
+      <label for="setup-nome">Nome</label>
+      <input type="text" id="setup-nome" name="nome" autocomplete="name" placeholder="Como você quer aparecer no sistema">
+      <label for="setup-usuario">Usuário <em>*</em></label>
+      <input type="text" id="setup-usuario" name="usuario" autocomplete="username" required>
+      <label for="setup-senha">Senha <em>*</em></label>
+      <input type="password" id="setup-senha" name="senha" autocomplete="new-password" required>
       <div class="fhelp">Mínimo de 6 caracteres.</div>
       {% if erro %}
       <div class="result-box error show" style="margin-top:14px">

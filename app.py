@@ -1,5 +1,5 @@
 """
-app.py — Servidor central do sistema de ferramentas.
+app.py — Servidor central do Lastro (antigo Sistema de Ferramentas).
 Execute com: python app.py
 Acesse em:  http://localhost:5000  (mesmo PC)
             http://192.168.x.x:5000 (outros dispositivos na rede)
@@ -96,6 +96,17 @@ except Exception as e:  # noqa: BLE001
             return jsonify({"ok": False, "erro": msg}), 503
         return (f"<!doctype html><meta charset='utf-8'><title>Sistema indisponível</title>"
                 f"<p style='font:16px sans-serif;max-width:560px;margin:15vh auto'>{msg}</p>"), 503
+
+# ── Marca (Lastro) e nome da loja cliente em todo template ───────────────────
+# Fora do bloco do login de propósito: a tela de login também mostra a marca.
+@app.context_processor
+def _marca_nos_templates():
+    try:
+        from scripts import marca
+        return {"marca": marca.contexto()}
+    except Exception:  # noqa: BLE001 — sem banco, a marca sai sem o nome da loja
+        return {"marca": {"produto": "Lastro", "versao": "", "slogan": "", "loja": ""}}
+
 
 # Sobe o agendador de backup em thread daemon (tolerante a falha).
 try:
@@ -273,7 +284,7 @@ if __name__ == "__main__":
     ip = get_local_ip()
     sep = "=" * 52
     print(f"\n{sep}")
-    print("  Sistema de Ferramentas -- iniciando...")
+    print("  Lastro -- iniciando...")
     print(sep)
     print(f"  Acesso local:  http://localhost:5000")
     print(f"  Acesso na rede: http://{ip}:5000")

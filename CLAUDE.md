@@ -1,4 +1,4 @@
-# CLAUDE.md — Sistema de Ferramentas
+# CLAUDE.md — Lastro (antigo Sistema de Ferramentas)
 
 Guia de contexto para desenvolvimento assistido (Claude Code). Descreve a
 arquitetura, convenções e armadilhas reais deste projeto. Leia antes de editar.
@@ -6,6 +6,13 @@ arquitetura, convenções e armadilhas reais deste projeto. Leia antes de editar
 ---
 
 ## 1. Visão geral
+
+> **Nome do produto: Lastro** (04/12/2026). O sistema está sendo preparado
+> para venda (primeiro cliente: a própria loja). A marca, o nome da loja
+> cliente (configurável, `scripts/marca.py`) e o que NÃO pode ser renomeado
+> (título lido pelo agente, nome da CA do HTTPS, serviço NSSM, pasta) estão em
+> `docs/design-system.md`, "Marca". Proposta aprovada:
+> https://claude.ai/artifact/TjQfMYYXRoowPWMjor7Q7e
 
 Aplicação web interna de um supermercado, em **Flask**, que reúne várias
 ferramentas operacionais numa só interface. Roda num PC da loja e é acessada
@@ -29,7 +36,8 @@ Ferramentas atuais, agrupadas por setor:
 - **Loja:** lote e vencimento.
 - **Financeiro:** débitos, pagamentos e alocações (acompanhamento de quitação
   NF-a-NF) e o **painel de vendas** ao vivo (seção 28, só admin).
-- **Sistema:** login/usuários, backup/restauração e o certificado do HTTPS.
+- **Sistema:** login/usuários, backup/restauração, o certificado do HTTPS e a
+  identificação da loja (nome na barra e nos PDFs, só admin).
 
 Algumas ainda são *placeholders* (ver seção 10).
 
@@ -135,6 +143,7 @@ sistema_ferramentas_refatorado/
 │   ├── cotacao.py / cotacao_routes.py  # cotação de compra (seção 27)
 │   ├── compras.py             # histórico de compras (espelho das notas do ERP)
 │   ├── painel_vendas.py / painel_vendas_routes.py  # painel de vendas ao vivo (seção 28)
+│   ├── marca.py               # marca Lastro + nome da loja cliente (config do sistema.db)
 │   └── certificado.py / certificado_routes.py  # CA da loja + /certificado (seção 21)
 │
 ├── templates/             # CAMADA DE VIEW (Jinja2, todas estendem base.html)
@@ -263,7 +272,7 @@ Não há um banco único. Cada módulo persiste de um jeito:
 | Produtos vencidos + rebaixas | `dados/vencidos.db`  | SQLite |
 | Perdas da loja    | `dados/perdas.db`             | SQLite |
 | CA da loja e certificado HTTPS | `dados/tls/`     | PEM (a chave da CA vai no backup, nunca no git) |
-| Usuários + SECRET_KEY | `dados/sistema.db` + `dados/secret.key` | SQLite + arquivo |
+| Usuários + SECRET_KEY + nome da loja (`config.loja_nome`) | `dados/sistema.db` + `dados/secret.key` | SQLite + arquivo |
 | Layouts de placa  | `assets/layouts/*.json`       | JSON |
 | Relatórios venda (lido do SQL do ERP) | `dados/relatorios/vendas.db`  | SQLite |
 | Conexão com o banco do ERP (tem a senha) | `dados/erp_sql.json` | JSON (fora do git e do backup) |
@@ -411,7 +420,7 @@ netsh advfirewall firewall add rule name="SistemaFerramentas HTTPS" dir=in actio
 ## 22. Testes automatizados (`tests/`)
 
 `python -m unittest discover -s tests -t .` — stdlib, sem dependência nova,
-~25 s, 116 testes (04/12/2026).
+~27 s, 124 testes (04/12/2026).
 - **`tests/ambiente.py`** monta o app com TODOS os bancos numa pasta
   temporária (troca `BANCO`/`DADOS_DIR` de cada módulo, a `FilaBanco` e o
   `BancoAgente`, as pastas das placas, a do backup e a do certificado) ANTES de
@@ -441,6 +450,9 @@ netsh advfirewall firewall add rule name="SistemaFerramentas HTTPS" dir=in actio
 
 ## 26. Regras que mordem (resumo — o porquê está no `docs/`)
 
+- **Marca** (`docs/design-system.md`, "Marca"): "Lastro" em todo `<title>`
+  (o agente acha a janela por ele); não renomeie a CA do HTTPS; nome da loja
+  só por `marca.nome_loja()`/`marca.assinatura()`, nunca escrito no código.
 - **Frontend** (`docs/design-system.md`): só variáveis CSS, nunca hex cravado;
   conferir os dois temas; ícones SVG inline e fontes de `assets/fonts/` —
   nada de CDN/Google Fonts; `intervaloVisivel` em vez de `setInterval`; número

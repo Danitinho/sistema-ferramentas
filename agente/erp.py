@@ -67,19 +67,24 @@ def _rect(ctrl):
 # navegador ("... - Google Chrome", "... - Microsoft Edge").
 NAVEGADOR_CLASSES = ("Chrome_WidgetWin_1", "MozillaWindowClass")
 NAVEGADOR_SUFIXOS = ("google chrome", "microsoft edge", "mozilla firefox", "chromium")
-# Toda página do sistema leva isto no <title> (base.html).
-MARCA_TITULO = "Sistema de Ferramentas"
+# Toda página do sistema leva a marca no <title> (base.html). O sistema virou
+# "Lastro" em 04/12/2026; o nome antigo fica na lista para o agente novo achar
+# um servidor que ainda não foi atualizado. (Agente antigo + servidor novo não
+# acha a marca e cai na janela de navegador mais acima — só conforto.)
+MARCA_TITULO = ("Lastro", "Sistema de Ferramentas")
 
 
 def focar_navegador(marca=MARCA_TITULO):
     """Traz para a frente a janela do navegador com o sistema aberto: a que tem
     `marca` no título (a aba ativa) ou, sem ela, a janela de navegador mais
-    acima na pilha. Devolve o título focado, ou '' se não houver navegador.
+    acima na pilha. `marca` é um texto ou uma lista de textos (qualquer um
+    serve). Devolve o título focado, ou '' se não houver navegador.
     Nunca levanta exceção: devolver o foco é conforto, não pode derrubar um
     pedido que já terminou."""
     if not DISPONIVEL:
         return ""
     try:
+        marcas = [normalizar(m) for m in ((marca,) if isinstance(marca, str) else marca) if m]
         candidatas = []
         for w in Desktop(backend="win32").windows():   # ordem de pilha: o de cima primeiro
             try:
@@ -91,7 +96,7 @@ def focar_navegador(marca=MARCA_TITULO):
             t = normalizar(titulo)
             if not t.endswith(NAVEGADOR_SUFIXOS):
                 continue
-            candidatas.append((normalizar(marca) not in t, titulo, w))
+            candidatas.append((not any(m in t for m in marcas), titulo, w))
         if not candidatas:
             return ""
         candidatas.sort(key=lambda c: c[0])            # estável: com a marca primeiro

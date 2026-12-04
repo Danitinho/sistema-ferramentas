@@ -3,9 +3,15 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-{# A marca "Sistema de Ferramentas" em TODO título: é por ela que o agente do
-   ERP acha a janela do navegador para devolver o foco (agente/erp.py). #}
-<title>{% block title %}Sistema de Ferramentas{% endblock %}{% if "Sistema de Ferramentas" not in self.title() %} · Sistema de Ferramentas{% endif %}</title>
+{% from "_marca.html" import marca_svg %}
+{# A marca "Lastro" em TODO título: é por ela que o agente do ERP acha a janela
+   do navegador para devolver o foco (agente/erp.py, MARCA_TITULO — que aceita
+   também o nome antigo, "Sistema de Ferramentas"). #}
+<title>{% block title %}Lastro{% endblock %}{% if "Lastro" not in self.title() %} · Lastro{% endif %}</title>
+{# Favicon = a marca de _marca.html com as cores do tema claro cravadas (ícone
+   de aba não lê variável CSS). Embutido: os aparelhos podem estar sem internet
+   e /favicon.ico passaria pela guarda de login. #}
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232443C4'/%3E%3Crect x='8' y='7' width='4.5' height='18' rx='1' fill='%23fff'/%3E%3Crect x='8' y='20.5' width='16' height='4.5' rx='1' fill='%23fff'/%3E%3Crect x='14.5' y='14' width='9.5' height='4.5' rx='1' fill='%23fff' opacity='.72'/%3E%3Crect x='14.5' y='7.5' width='5' height='4.5' rx='1' fill='%23E3B866'/%3E%3C/svg%3E">
 <script>
 /* Aplica o tema salvo ANTES do CSS pintar (evita flash). Claro é o padrão. */
 (function(){try{if(localStorage.getItem("tema")==="escuro")document.documentElement.dataset.theme="escuro";}catch(e){}})();
@@ -97,6 +103,9 @@
     --accent-soft: #E8ECFB;   /* fundo suave do acento */
     --on-brand:    #FFFFFF;   /* texto sobre o cobalto */
     --glow:        rgba(36,67,196,.35);
+    /* a peça dourada da marca do Lastro (templates/_marca.html). Só na marca:
+       nunca use em botão, texto ou estado. Igual nos dois temas. */
+    --marca-ouro:  #E3B866;
 
     /* barra superior: a própria superfície, com borda inferior de 1px */
     --appbar:       var(--surface);
@@ -195,14 +204,13 @@
     display: flex; align-items: center; gap: 14px;
     padding: 11px var(--pad-x);
   }
-  .logo { display: flex; align-items: center; gap: 10px; font-weight: 600;
-    font-size: 15px; text-decoration: none; white-space: nowrap;
-    color: var(--appbar-ink); }
-  .logo .logo-mark { width: 27px; height: 27px; border-radius: var(--radius-sm);
-    background: var(--ink); color: var(--surface);
-    display: flex; align-items: center; justify-content: center;
-    font-family: var(--mono); font-weight: 500; font-size: 12px; }
-  .logo span { color: var(--appbar-muted); font-weight: 400; }
+  .logo { display: flex; align-items: center; gap: 9px; font-weight: 600;
+    font-size: 16.5px; letter-spacing: -.015em; text-decoration: none; white-space: nowrap;
+    color: var(--appbar-ink); min-width: 0; }
+  .logo .logo-mark { flex: none; display: block; }
+  /* nome da loja cliente (marca.nome_loja): longo vira reticências */
+  .logo .logo-loja { color: var(--appbar-muted); font-weight: 400; font-size: 14px;
+    letter-spacing: 0; overflow: hidden; text-overflow: ellipsis; max-width: 26ch; }
   .appnav { display: none; gap: 2px; margin-left: 10px; }
   @media (min-width: 760px) { .appnav { display: flex; } }
   /* item ativo: sublinhado cobalto encostado na borda da barra */
@@ -258,10 +266,10 @@
   .appbar-acts { margin-left: auto; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   /* celular: nada pode empurrar a página para o lado. Os botões da página
      descem para baixo do título, e a barra de cima perde o que é só rótulo
-     (o "· Ferramentas" e o nome no chip — a inicial continua). */
+     (o nome da loja e o nome no chip — a inicial continua). */
   @media (max-width: 599px) {
     .appbar-top { gap: 8px; }
-    .logo > span:not(.logo-mark), .userchip > span:first-child { display: none; }
+    .logo .logo-loja, .userchip > span:first-child { display: none; }
     .userchip { padding: 4px; }
     .appbar-sub { flex-wrap: wrap; row-gap: 10px; }
     .appbar-acts { margin-left: 0; }
@@ -557,7 +565,7 @@
 <header>
   <div class="appbar-top-wrap">
   <div class="appbar-top">
-    <a href="/" class="logo"><span class="logo-mark">SF</span>Sistema <span>·&nbsp;Ferramentas</span></a>
+    <a href="/" class="logo" title="{{ marca.produto }}{% if marca.loja %} · {{ marca.loja }}{% endif %}">{{ marca_svg(26) }}<span>{{ marca.produto }}</span>{% if marca.loja %}<span class="logo-loja">·&nbsp;{{ marca.loja }}</span>{% endif %}</a>
     <nav class="appnav" id="appnav">
       <a href="/#setor-cadastro"   data-setor="cadastro">Cadastro</a>
       <a href="/#setor-financeiro" data-setor="financeiro">Financeiro</a>
@@ -586,7 +594,7 @@
   </div>
   <div class="appbar-sub">
     <div style="min-width:0">
-      <div class="page-title">{% block header_title %}Sistema de Ferramentas{% endblock %}</div>
+      <div class="page-title">{% block header_title %}Lastro{% endblock %}</div>
       <div class="crumbs">{% block breadcrumb %}<a href="/">Menu principal</a>{% endblock %}</div>
     </div>
     <div class="appbar-acts">{% block header_actions %}{% endblock %}</div>

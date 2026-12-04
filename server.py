@@ -82,5 +82,5 @@ def _subir_https():
 if __name__ == "__main__":
     _configurar_log()
     _subir_https()
-    print(f"Servidor rodando em http://0.0.0.0:{PORTA_HTTP} ({THREADS} threads)")
+    print(f"Lastro rodando em http://0.0.0.0:{PORTA_HTTP} ({THREADS} threads)")
     serve(app, host="0.0.0.0", port=PORTA_HTTP, threads=THREADS)

@@ -7,7 +7,7 @@ from functools import wraps
 from urllib.parse import urlsplit
 from flask import (Blueprint, render_template, request, redirect, url_for,
                    session, jsonify, g)
-from scripts import auth
+from scripts import auth, marca
 
 auth_bp = Blueprint("auth", __name__)
 
@@ -34,6 +34,8 @@ PREFIXOS_PUBLICOS = ("reclassificacao.api_", "agente.api_")
 ENDPOINTS_ADMIN = {
     "auth.api_criar_usuario", "auth.api_excluir_usuario", "auth.api_acesso_agente",
     "auth.api_redefinir_senha",
+    # nome da loja: sai na barra, no login e em todo relatório
+    "auth.loja", "auth.loja_salvar",
     # restaurar sobrescreve um banco inteiro (débitos, vencidos...): só admin
     "backup.api_restaurar",
     "agente.pareamento_aprovar", "agente.pareamento_recusar", "agente.maquina_revogar",
@@ -197,6 +199,11 @@ def setup():
         usuario = request.form.get("usuario", "")
         senha   = request.form.get("senha", "")
         nome    = request.form.get("nome", "")
+        loja    = request.form.get("loja", "")
+        if loja.strip():
+            ok, msg = marca.salvar_loja(loja, por="setup")
+            if not ok:
+                return render_template("sistema/setup.html", erro=msg, loja=loja)
         ok, msg = auth.criar_usuario(usuario, senha, nome=nome, papel="admin",
                                      criado_por="setup")
         if ok:
@@ -205,8 +212,8 @@ def setup():
             session["usuario"] = u["usuario"]
             session["nome"] = u["nome"]
             return redirect("/")
-        return render_template("sistema/setup.html", erro=msg)
-    return render_template("sistema/setup.html", erro=None)
+        return render_template("sistema/setup.html", erro=msg, loja=loja)
+    return render_template("sistema/setup.html", erro=None, loja="")
 
 
 # ── Login / logout ────────────────────────────────────────────────────────────
@@ -245,6 +252,22 @@ def login():
 def logout():
     session.clear()
     return redirect(url_for("auth.login"))
+
+
+# ── Identificação da loja (só admin) ──────────────────────────────────────────
+@auth_bp.route("/sistema/loja")
+def loja():
+    return render_template("sistema/loja.html", loja=marca.nome_loja(),
+                           limite=marca.LOJA_MAX)
+
+
+@auth_bp.route("/sistema/loja/salvar", methods=["POST"])
+def loja_salvar():
+    d = request.get_json(silent=True) or {}
+    ok, msg = marca.salvar_loja(d.get("nome", ""), por=session.get("usuario"))
+    if not ok:
+        return jsonify({"ok": False, "erro": msg}), 400
+    return jsonify({"ok": True, "msg": msg, "nome": marca.nome_loja()})
 
 
 # ── Gerenciamento de usuários ─────────────────────────────────────────────────

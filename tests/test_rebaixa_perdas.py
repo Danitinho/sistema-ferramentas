@@ -201,7 +201,7 @@ class TestPaginasCarregam(unittest.TestCase):
                     "/layouts/", "/layouts/super_oferta_novo/gerar", "/vencidos/",
                     "/vencidos/rebaixas", "/perdas/", "/debitos/", "/catalogo/",
                     "/relatorios/", "/fornecedores/", "/certificado", "/agente/",
-                    "/reclassificacao/", "/reclassificacao/curadoria"]:
+                    "/reclassificacao/", "/reclassificacao/curadoria", "/sistema/loja"]:
             r = cli.get(url)
             self.assertEqual(r.status_code, 200, url)
         d = cli.get("/agente/painel/api/estado").get_json()

@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 
-{% block title %}Menu — Sistema de Ferramentas{% endblock %}
+{% block title %}Menu · Lastro{% endblock %}
 {% block header_title %}Menu principal{% endblock %}
-{% block breadcrumb %}Ferramentas internas, acesso pela rede local{% endblock %}
+{% block breadcrumb %}{% if marca.loja %}{{ marca.loja }} · {% endif %}acesso pela rede local da loja{% endblock %}
 
 {% block extra_head %}
 <style>
@@ -269,6 +269,14 @@
       <span class="tool-name">Usuários</span>
       <span class="tool-desc">Contas de acesso ao sistema</span>
     </a>
+
+    {% if perm.admin %}
+    <a href="/sistema/loja" class="tool-card" data-nome="identificação loja nome empresa marca lastro relatório rodapé">
+      <span class="tool-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l1.5-5h15L21 9"/><path d="M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0"/><path d="M5 12v8h14v-8"/><path d="M10 20v-5h4v5"/></svg></span>
+      <span class="tool-name">Identificação da loja</span>
+      <span class="tool-desc">Nome na barra e nos relatórios</span>
+    </a>
+    {% endif %}
 
     <a href="/certificado" class="tool-card" data-nome="certificado https seguro microfone câmera celular instalar acesso seguro">
       <span class="tool-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/><path d="M12 15v2"/></svg></span>

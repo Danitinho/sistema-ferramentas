@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% from "_marca.html" import marca_svg %}
+{% block title %}Identificação da loja{% endblock %}
+{% block header_title %}Identificação da loja{% endblock %}
+{% block breadcrumb %}<a href="/">Menu principal</a> · Sistema · Identificação da loja{% endblock %}
+
+{% block extra_head %}
+<style>
+  .previa { display: grid; gap: 10px; }
+  .previa-rot { font-size: 13.5px; color: var(--muted); }
+  .previa-barra { display: flex; align-items: center; gap: 9px; padding: 11px 14px; min-width: 0;
+    background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-sm);
+    font-weight: 600; font-size: 16.5px; letter-spacing: -.015em; white-space: nowrap; }
+  .previa-barra .pl { color: var(--muted); font-weight: 400; font-size: 14px; letter-spacing: 0;
+    overflow: hidden; text-overflow: ellipsis; }
+  .previa-pdf { font-family: var(--mono); font-size: 13px; color: var(--ink-2);
+    padding: 10px 14px; border: 1px dashed var(--line-2); border-radius: var(--radius-sm);
+    overflow-wrap: anywhere; }
+  .contador { font-family: var(--mono); }
+  .acoes { display: flex; gap: 10px; align-items: center; margin-top: 16px; }
+  .acoes .btn { width: auto; margin-top: 0; }
+  .salvo { font-size: 14px; color: var(--success); }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="card">
+  <div class="card-title">Nome da loja</div>
+  <p style="font-size:14px;color:var(--ink-2);margin-bottom:14px">
+    Aparece ao lado da marca na barra de cima, na tela de entrada e no rodapé de
+    todo relatório em PDF. A troca fica registrada na auditoria.
+  </p>
+  <label for="loja-nome">Nome</label>
+  <input type="text" id="loja-nome" maxlength="{{ limite }}" value="{{ loja }}"
+         placeholder="Ex.: Supermercado Bom Preço" autocomplete="organization">
+  <div class="fhelp"><span class="contador" id="loja-cont">{{ loja | length }}</span> de {{ limite }} caracteres</div>
+  <div class="result-box error" id="loja-erro"><div class="result-value error" id="loja-erro-txt"></div></div>
+  <div class="acoes">
+    <button class="btn btn-primary" id="loja-salvar" onclick="salvarLoja()">Salvar</button>
+    <span class="salvo" id="loja-ok" hidden>Salvo. A barra muda na próxima página aberta.</span>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-title">Como vai aparecer</div>
+  <div class="previa">
+    <span class="previa-rot">Barra de cima</span>
+    <div class="previa-barra">{{ marca_svg(26, "") }}<span>{{ marca.produto }}</span><span class="pl" id="prev-barra"></span></div>
+    <span class="previa-rot">Rodapé dos relatórios em PDF</span>
+    <div class="previa-pdf">Relatório gerado em <span class="num">04/12/2026 14:32</span> · <span id="prev-pdf"></span></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+const PRODUTO = {{ marca.produto | tojson }};
+const campo = document.getElementById("loja-nome");
+function previa() {
+  const nome = campo.value.trim().replace(/\s+/g, " ");
+  document.getElementById("loja-cont").textContent = campo.value.length;
+  document.getElementById("prev-barra").textContent = nome ? "· " + nome : "";
+  document.getElementById("prev-pdf").textContent = nome ? PRODUTO + " · " + nome : PRODUTO;
+  document.getElementById("loja-ok").hidden = true;
+}
+campo.addEventListener("input", previa);
+campo.addEventListener("keydown", e => { if (e.key === "Enter") salvarLoja(); });
+previa();
+
+async function salvarLoja() {
+  const erro = document.getElementById("loja-erro");
+  const btn = document.getElementById("loja-salvar");
+  erro.classList.remove("show");
+  btn.disabled = true;
+  let r;
+  try { r = await postJSON("/sistema/loja/salvar", { nome: campo.value }); }
+  catch (e) { r = { ok: false, erro: "O servidor não respondeu. Confira a rede e tente de novo." }; }
+  btn.disabled = false;
+  if (r.ok) {
+    campo.value = r.nome;
+    previa();
+    document.getElementById("loja-ok").hidden = false;
+  } else {
+    document.getElementById("loja-erro-txt").textContent = r.erro || r.msg;
+    erro.classList.add("show");
+  }
+}
+</script>
+{% endblock %}

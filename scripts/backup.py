@@ -368,6 +368,11 @@ def restaurar(rel, nome_arquivo):
         return False, f"Falha ao restaurar: {e}"
     # A cópia pode ter um esquema mais antigo: o próximo acesso migra de novo.
     db_util.esquecer(destino)
+    try:                       # o nome da loja mora no sistema.db
+        from scripts import marca
+        marca.esquecer()
+    except Exception:  # noqa: BLE001
+        pass
     return True, f"Banco '{rel}' restaurado a partir de {nome_arquivo}."
 
 

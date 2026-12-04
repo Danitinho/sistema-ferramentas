@@ -136,6 +136,38 @@ Reutilize antes de criar novos.
   1280px e só os meses rolam. "—" = sem venda no mês (o produto existe). Clicar
   no produto abre o gráfico numa linha logo abaixo.
 
+### Marca — Lastro (04/12/2026)
+O produto se chama **Lastro** ("O escritório do mercado, com tudo
+comprovado."). Proposta: https://claude.ai/artifact/TjQfMYYXRoowPWMjor7Q7e
+- **Símbolo**: `templates/_marca.html`, macro `marca_svg(tam, classe)` — um "L"
+  de peças empilhadas sobre o cobalto, com UMA peça dourada (`--marca-ouro`,
+  igual nos dois temas). **O dourado é só da marca**: nunca em botão, texto ou
+  estado. Cores do símbolo pelos tokens (`--brand`, `--on-brand`), então
+  acompanha o tema escuro. O favicon (`base.html`) é a mesma figura com as
+  cores do claro cravadas, embutida como data-URI (aba não lê variável CSS;
+  `/favicon.ico` cairia na guarda de login).
+- **Nome da loja cliente**: `scripts/marca.py` (`nome_loja`, `salvar_loja`,
+  `assinatura()` = "Lastro · Loja"). Guardado em `config.loja_nome` do
+  `sistema.db`, editado em **/sistema/loja** (só admin, auditado) ou no
+  `/setup`. Todo template recebe `marca` (`produto`, `versao`, `slogan`,
+  `loja`) por um context processor do `app.py`. Sai na barra (com reticências
+  se longo; some abaixo de 600px), no login, no subtítulo do menu e no
+  carimbo/autor dos PDFs. Nunca escreva o nome de uma loja no código.
+- **Título**: todo `<title>` termina em "· Lastro" (o `base.html` acrescenta).
+  O agente do ERP acha a janela do navegador por essa marca:
+  `agente/erp.py` `MARCA_TITULO = ("Lastro", "Sistema de Ferramentas")` desde
+  o agente geral **v1.8**. Agente antigo (v1.7) com o servidor novo não acha a
+  marca e devolve o foco à janela de navegador mais acima — só conforto, nada
+  quebra; atualize as máquinas quando der.
+- **O que continua com o nome antigo, de propósito**: o nome da CA do HTTPS
+  (`certificado.NOME_CA` — trocar gera CA nova e todo celular reinstala o
+  certificado), o serviço NSSM `SistemaFerramentas`, a pasta do projeto e o
+  `APP=SistemaFerramentas` da conexão com o SQL do ERP. Ninguém na loja vê
+  esses nomes.
+- **Login e primeiro acesso** foram refeitos no "Painel de precisão" (eram do
+  visual antigo: canto de 20px, pesos 800/900, brilho): marca + slogan + loja à
+  esquerda no desktop; no celular a marca vai em cima do formulário.
+
 ### Convenções de template
 Todo template começa com:
 ```jinja

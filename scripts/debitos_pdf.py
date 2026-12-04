@@ -27,6 +27,7 @@ O que a capa precisa dizer, e por quê:
     porque o pagamento pertence ao mês do débito que ele abate.
 """
 from scripts import debitos as db
+from scripts import marca
 from scripts import relatorio_pdf as base
 from scripts.relatorio_pdf import DISPONIVEL, ERRO_IMPORT, brl, esc, num
 
@@ -163,7 +164,7 @@ def _capa(rel, est, f):
     story = base.cabecalho_documento(
         "DÉBITOS E BONIFICAÇÕES",
         f"Fechamento de {rel['mes_label']} · {rel['escopo']}",
-        f"Relatório gerado em {rel['gerado_em']} · Sistema de Ferramentas", est)
+        f"Relatório gerado em {rel['gerado_em']} · {marca.assinatura()}", est)
     story += _empresas_selecionadas(rel, est)
     story += [
         Spacer(1, 8 * mm),

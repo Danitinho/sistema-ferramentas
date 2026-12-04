@@ -31,6 +31,7 @@ A dependência (`reportlab`) vem protegida da base: se faltar no servidor,
 continua funcionando.
 """
 from scripts import vencidos as v
+from scripts import marca
 from scripts import relatorio_pdf as base
 from scripts.relatorio_pdf import DISPONIVEL, ERRO_IMPORT, brl, esc, num
 
@@ -103,7 +104,7 @@ def _capa(rel, est, f):
     r = rel["resumo"]
     story = base.cabecalho_documento(
         "CONTROLE DE VENCIDOS", rel["escopo"].capitalize(),
-        f"Relatório gerado em {rel['gerado_em']} · Sistema de Ferramentas", est)
+        f"Relatório gerado em {rel['gerado_em']} · {marca.assinatura()}", est)
     story += [
         Spacer(1, 8 * mm),
         _cartoes(rel, est),
@@ -383,7 +384,7 @@ def _capa_avisos(rel, est, f):
     story = base.cabecalho_documento(
         "AVISOS DE VENCIMENTO", rel["escopo"].capitalize(),
         f"Posição de {v._fmt_dia(rel['hoje'])} · relatório gerado em "
-        f"{rel['gerado_em']} · Sistema de Ferramentas", est)
+        f"{rel['gerado_em']} · {marca.assinatura()}", est)
     story += [
         Spacer(1, 8 * mm),
         base.cartoes_kpi([

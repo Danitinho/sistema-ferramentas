@@ -48,6 +48,15 @@
 - Cada mutação de dado sensível grava o autor na auditoria via
   `session.get("usuario")` (ver `debitos_routes._usuario` / `vencidos_routes._usuario`).
 
+### Identificação da loja (`scripts/marca.py`, rotas em `auth_routes.py`)
+- `/sistema/loja` (página) e `/sistema/loja/salvar` (POST JSON): **só admin**
+  (`ENDPOINTS_ADMIN`). Até 60 caracteres, espaços repetidos são juntados, a
+  troca vai para a `auditoria` (`entidade='config'`, "antes -> depois").
+- O `/setup` pede o nome da loja (opcional) junto com o administrador.
+- O nome fica em memória por processo; `backup.restaurar` chama
+  `marca.esquecer()` (o `sistema.db` restaurado pode ter outro nome).
+- Detalhe da marca: `docs/design-system.md`, "Marca".
+
 ### Backup (`scripts/backup.py` + `backup_routes.py`)
 - Copia **todos os `.db` de `dados/`** com a **API de backup online do SQLite**
   (consistente com o banco em uso) para `backups/<banco>/<banco>_AAAA-MM-DD_HHMM.db`.

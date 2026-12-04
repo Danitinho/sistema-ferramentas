@@ -53,8 +53,9 @@ com vocabulário fechado (fase 2, com o agente escutando).
 ### O foco volta ao navegador
 Depois de **todo** pedido do agente geral (feito ou com erro), antes de entregar
 o resultado, `AgenteGeral._voltar_foco` chama `erp.focar_navegador`: a janela
-Chrome/Edge/Firefox cujo título tem **"Sistema de Ferramentas"** (por isso o
-`<title>` do `base.html` acrescenta a marca em toda página), ou, sem ela, a de
+Chrome/Edge/Firefox cujo título tem **"Lastro"** ou o nome antigo **"Sistema
+de Ferramentas"** (desde a v1.8, 04/12/2026; por isso o `<title>` do
+`base.html` acrescenta a marca em toda página), ou, sem ela, a de
 navegador mais acima na pilha. Classe `Chrome_WidgetWin_1` sozinha não basta —
 é a mesma do VS Code — então o título também precisa terminar em "Google
 Chrome"/"Microsoft Edge"/... Nunca levanta exceção. `config.json` da máquina:
