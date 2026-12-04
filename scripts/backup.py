@@ -49,7 +49,8 @@ INTERVALO_HORAS  = float(os.environ.get("BACKUP_INTERVALO_HORAS", "24"))
 # se refaz em segundos reenviando o arquivo. Duas bastam para não ficar sem a
 # foto vigente enquanto ninguém reexporta. `compras.db` (histórico de compras,
 # seção 27) também é espelho do ERP, refeito todo dia.
-RETENCAO_POR_BANCO = {"catalogo.db": 2, "compras.db": 2}
+# `painel_vendas.db` (cupons do caixa, seção 28) idem: relido do ERP por dia.
+RETENCAO_POR_BANCO = {"catalogo.db": 2, "compras.db": 2, "painel_vendas.db": 2}
 
 _TS_FMT = "%Y-%m-%d_%H%M"
 

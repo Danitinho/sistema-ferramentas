@@ -28,7 +28,7 @@ Ferramentas atuais, agrupadas por setor:
   compra** (seção 27).
 - **Loja:** lote e vencimento.
 - **Financeiro:** débitos, pagamentos e alocações (acompanhamento de quitação
-  NF-a-NF).
+  NF-a-NF) e o **painel de vendas** ao vivo (seção 28, só admin).
 - **Sistema:** login/usuários, backup/restauração e o certificado do HTTPS.
 
 Algumas ainda são *placeholders* (ver seção 10).
@@ -134,6 +134,7 @@ sistema_ferramentas_refatorado/
 │   ├── estrutura.py / estrutura_routes.py  # estrutura merceológica editável (seção 25)
 │   ├── cotacao.py / cotacao_routes.py  # cotação de compra (seção 27)
 │   ├── compras.py             # histórico de compras (espelho das notas do ERP)
+│   ├── painel_vendas.py / painel_vendas_routes.py  # painel de vendas ao vivo (seção 28)
 │   └── certificado.py / certificado_routes.py  # CA da loja + /certificado (seção 21)
 │
 ├── templates/             # CAMADA DE VIEW (Jinja2, todas estendem base.html)
@@ -208,6 +209,7 @@ MODULOS = [
     ("scripts.erp_routes",        "erp_bp"),          # /sistema/erp (seção 24)
     ("scripts.estrutura_routes",  "estrutura_bp"),    # /estrutura (seção 25)
     ("scripts.cotacao_routes",    "cotacao_bp"),      # /cotacao (seção 27)
+    ("scripts.painel_vendas_routes", "painel_vendas_bp"),  # /painel-vendas (seção 28)
 ]
 ```
 Ao adicionar um módulo novo, some uma entrada aqui — **não** volte a importar o
@@ -242,6 +244,7 @@ referências "seção N" espalhadas pelo texto seguem esta tabela:
 | 24 | Leitura do SQL Server do ERP | `docs/erp-sql.md` |
 | 25 | Estrutura merceológica editável | `docs/estrutura.md` |
 | 27 | Cotação de compra + histórico de compras do ERP | `docs/cotacao.md` |
+| 28 | Painel de vendas ao vivo (cupons do caixa do ERP, só admin) | `docs/painel-vendas.md` |
 
 Ao documentar algo novo: o detalhe vai no `docs/` do módulo; aqui só entra o
 que vale para o projeto inteiro (e uma linha na tabela, se for módulo novo).
@@ -270,6 +273,7 @@ Não há um banco único. Cada módulo persiste de um jeito:
 | Estrutura merceológica (editável, seção 25) | `dados/estrutura.db` | SQLite |
 | Cotações de compra (seção 27) | `dados/cotacao.db` | SQLite |
 | Histórico de compras (espelho das notas do ERP) | `dados/compras.db` | SQLite |
+| Cupons do caixa para o painel de vendas (espelho do ERP) | `dados/painel_vendas.db` | SQLite |
 | Semente da estrutura (versionada; só lida quando o banco nasce) | `dados/estrutura_grupos.json` | JSON |
 | Backups           | `backups/<banco>/*.db`        | cópias SQLite datadas |
 | Uploads temporários | `uploads/`                  | arquivos soltos |
@@ -407,7 +411,7 @@ netsh advfirewall firewall add rule name="SistemaFerramentas HTTPS" dir=in actio
 ## 22. Testes automatizados (`tests/`)
 
 `python -m unittest discover -s tests -t .` — stdlib, sem dependência nova,
-~25 s, 101 testes (03/12/2026).
+~25 s, 116 testes (04/12/2026).
 - **`tests/ambiente.py`** monta o app com TODOS os bancos numa pasta
   temporária (troca `BANCO`/`DADOS_DIR` de cada módulo, a `FilaBanco` e o
   `BancoAgente`, as pastas das placas, a do backup e a do certificado) ANTES de
@@ -463,5 +467,9 @@ netsh advfirewall firewall add rule name="SistemaFerramentas HTTPS" dir=in actio
   em horário de loja.
 - **Relatórios** (`docs/relatorios-pdf-excel.md`): regra de negócio só no
   `montar_relatorio`; mexer em `relatorio_pdf.py` mexe em todos.
+- **Painel de vendas** (`docs/painel-vendas.md`): venda = `Fechado = 2` e
+  `CodTipoVenda = 1`, valor = `TotalOrc − Desconto`; o ERP só é lido por DIA
+  (pela `Data`), e hoje só enquanto alguém está com o painel aberto. Produto é
+  por HORA de propósito (comparação "até o mesmo horário").
 - **Dados**: nunca teste nem suba o app contra `dados/`; cópia de banco pela
   API de backup do SQLite, nunca `shutil.copy`.

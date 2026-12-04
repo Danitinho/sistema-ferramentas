@@ -74,6 +74,7 @@
       ("vendas", "Vendas por produto (mês a mês)", "A mesma conta da Curva ABC (lojas " ~ saude.vendas_lojas ~ ", só venda; a loja 2 fica de fora), da tabela de BI do ERP.", "1 vez por dia, depois das " ~ saude.hora_vendas ~ "h"),
       ("fornecedores", "Nº do fornecedor no RADGe", "Preenche o número de quem tem CNPJ e ainda não tem número. Nunca troca um número já digitado.", "1 vez por dia, junto com as vendas"),
       ("compras", "Histórico de compras", "Preço pago por fornecedor nas notas de compra e de bonificação dos últimos " ~ saude.compras_meses ~ " meses (lojas " ~ saude.vendas_lojas ~ "). A cotação mostra ao lado de cada oferta.", "1 vez por dia, junto com as vendas"),
+      ("cupons", "Cupons do caixa (painel de vendas)", "Cada venda fechada das lojas " ~ saude.vendas_lojas ~ " desde " ~ saude.cupons_desde ~ ", com os produtos, o custo e o operador. O dia de hoje o próprio painel relê a cada minuto, enquanto está aberto.", "a cada " ~ saude.intervalo_min ~ " minutos, os dias que faltam (com a loja aberta, poucos por vez)"),
       ("estrutura", "Grupos da estrutura no ERP", "Confere se cada departamento, seção e subseção da estrutura merceológica existe no RADGe; o que falta não serve de destino.", "a cada leitura do catálogo"),
       ("conferencia", "Conferência da reclassificação", "Compara cada produto concluído na reclassificação com o ERP; o que o ERP não guardou vai para 'falharam'.", "a cada leitura do catálogo")] %}
   {% set e = P[parte] %}

@@ -76,6 +76,11 @@ locais continuam sendo a fonte de quem os consome — muda só quem os alimenta.
     `dados/compras.db`, o preço pago por fornecedor que a cotação mostra,
     mais as 5 últimas compras de cada produto em todo o histórico (~16 s).
     Regras (tipos de nota, custo por unidade) na seção 27.
+  - **cupons** ← `Orcamento` + `ItensOrcamento` (as tabelas do CAIXA, não o
+    BI), por dia e pela `Data` (índice), para o painel de vendas →
+    `dados/painel_vendas.db`. A cada volta, os dias que faltam (com a loja
+    aberta, só 15 por volta); hoje, o próprio painel relê ao vivo. Regras na
+    seção 28 (`docs/painel-vendas.md`).
 - **Agendador** (thread daemon, `iniciar_agendador` no `app.py`): catálogo a
   cada `ERP_SYNC_MINUTOS` (30); vendas, fornecedores e compras 1x/dia depois das 4h
   (e na subida, se ainda não rodou no dia). Meses: corrente e anterior sempre;

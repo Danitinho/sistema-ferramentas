@@ -40,6 +40,9 @@ O que vem de onde (conferido contra o TXT de 30/10 e os PDFs, 03/12/2026):
     A quantidade vem fracionada (kg), mais exata que a do PDF.
   • fornecedores ← `Fornecedores.CodFor` preenche o `numero` (código no RADGe)
     de quem tem CNPJ e ainda não tem número. Nunca sobrescreve.
+  • cupons ← `Orcamento` + `ItensOrcamento` (cada venda fechada) →
+    `painel_vendas.db`, o histórico do painel de vendas (seção 28). Por dia,
+    os que faltam; o dia de HOJE é o próprio painel que relê, ao vivo.
   • compras ← `Entradas` + `ItensEntrada` (notas de compra e de bonificação
     dos últimos `COMPRAS_MESES` meses) → `compras.db`, o histórico de preço
     pago por fornecedor que a cotação mostra ao lado das ofertas. ~45 mil
@@ -545,7 +548,18 @@ def sincronizar_compras(usuario=None, hoje=None):
     return _medir("compras", rodar)
 
 
-PARTES = ("catalogo", "vendas", "fornecedores", "compras")
+def sincronizar_cupons(usuario=None, agora=None):
+    """Os dias de cupons que faltam para o painel de vendas (seção 28). Fora
+    do horário da loja, todos; com a loja aberta, alguns por volta."""
+    from scripts import painel_vendas
+
+    def rodar():
+        return painel_vendas.sincronizar_historico(
+            limite=painel_vendas.dias_por_rodada(agora))
+    return _medir("cupons", rodar)
+
+
+PARTES = ("catalogo", "vendas", "fornecedores", "compras", "cupons")
 SITUACOES = PARTES + ("estrutura", "conferencia")   # rodam junto do catálogo
 
 
@@ -565,11 +579,21 @@ def sincronizar(partes=PARTES, todos_meses=False, usuario=None):
             res["fornecedores"] = sincronizar_fornecedores(usuario)
         if "compras" in partes:
             res["compras"] = sincronizar_compras(usuario)
+        if "cupons" in partes:
+            res["cupons"] = sincronizar_cupons(usuario)
         ok = all(r.get("ok") for r in res.values())
         return {"ok": ok, "partes": res,
                 "msg": " ".join(r.get("msg", "") for r in res.values()).strip()}
     finally:
         _rodando.release()
+
+
+def _cupons_desde():
+    try:
+        from scripts import painel_vendas
+        return datetime.strptime(painel_vendas.DESDE, "%Y-%m-%d").strftime("%d/%m/%Y")
+    except Exception:  # noqa: BLE001
+        return ""
 
 
 def _motivo_nao_configurado():
@@ -610,7 +634,7 @@ def saude(agora=None):
     out = {"configurado": erp_sql.configurado(), "config": erp_sql.configuracao(),
            "intervalo_min": INTERVALO_MIN, "hora_vendas": HORA_VENDAS,
            "vendas_lojas": " e ".join(str(n) for n in VENDAS_LOJAS), "vendas_desde": VENDAS_DESDE,
-           "compras_meses": COMPRAS_MESES,
+           "compras_meses": COMPRAS_MESES, "cupons_desde": _cupons_desde(),
            "partes": partes, "atrasado": False, "motivo_atraso": ""}
     if not out["configurado"]:
         out["motivo"] = _motivo_nao_configurado()
@@ -646,9 +670,10 @@ def _vendas_devidas(agora):
 
 
 def rodada(agora=None):
-    """Uma volta do agendador: catálogo sempre; vendas, fornecedores e compras 1x/dia."""
+    """Uma volta do agendador: catálogo e cupons que faltam sempre; vendas,
+    fornecedores e compras 1x/dia."""
     agora = agora or datetime.now()
-    partes = ["catalogo"]
+    partes = ["catalogo", "cupons"]
     if _vendas_devidas(agora):
         partes += ["vendas", "fornecedores", "compras"]
     return sincronizar(partes, usuario="sincronização")

@@ -1,0 +1,691 @@
+{% extends "base.html" %}
+{% block title %}Painel de vendas{% endblock %}
+{% block header_title %}Painel de vendas{% endblock %}
+{% block breadcrumb %}<a href="/">Menu principal</a> · Financeiro · Painel de vendas{% endblock %}
+
+{% block header_actions %}
+<span class="pv-vivo" id="pv-vivo" aria-live="polite"><span class="pv-ponto" id="pv-ponto"></span><span id="pv-vivo-txt">Carregando…</span></span>
+{% endblock %}
+
+{% block extra_head %}
+<style>
+  main { max-width: 1320px; }
+  .pv { --cmp: color-mix(in oklab, var(--muted) 70%, var(--surface)); display: flex; flex-direction: column; gap: 16px; }
+  .pv-vivo { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2);
+    border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 5px 10px; background: var(--surface); }
+  .pv-ponto { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
+  .pv-ponto.vivo { background: var(--success); animation: pv-pulso 2s infinite; }
+  .pv-ponto.erro { background: var(--danger); }
+  @keyframes pv-pulso { 0% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--success) 60%, transparent); }
+    70% { box-shadow: 0 0 0 7px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
+
+  .pv-filtros { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; }
+  .pv-fgrp { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .pv-flab { font-size: 13px; color: var(--muted); }
+  .pv-filtros .seg { display: inline-flex; flex-wrap: wrap; }
+  .pv-filtros .seg button { flex: none; padding: 5px 11px; font-size: 13px; }
+  .pv-datas { display: inline-flex; gap: 6px; align-items: center; }
+  .pv-datas input { width: auto; margin: 0; padding: 4px 8px; font-size: 13px; }
+  .pv-nota { font-size: 12.5px; color: var(--muted); }
+
+  .pv-resumo { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 1px; background: var(--line);
+    border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+  .pv-ri { background: var(--surface); padding: 14px 16px; display: flex; flex-direction: column; gap: 4px;
+    container-type: inline-size; min-width: 0; }
+  .pv-ri-rot { font-size: 13px; color: var(--muted); }
+  .pv-ri-v { font-family: var(--mono); font-weight: 500; font-size: clamp(18px, 13cqi, 26px); line-height: 1.15;
+    white-space: nowrap; letter-spacing: -.02em; }
+  .pv-ri-sub { font-size: 12px; color: var(--muted); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .pv-delta { font-family: var(--mono); font-size: 12px; padding: 1px 6px; border-radius: var(--radius-sm); white-space: nowrap; }
+  .pv-delta.up { color: var(--success); background: var(--success-bg); }
+  .pv-delta.dn { color: var(--danger); background: var(--danger-bg); }
+  .pv-delta.eq { color: var(--muted); background: var(--surface-2); }
+
+  .pv-grade { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; }
+  .c4 { grid-column: span 4; } .c6 { grid-column: span 6; } .c8 { grid-column: span 8; }
+  .pv-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 14px 16px 16px; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+  .pv-head { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap;
+    border-bottom: 2px solid var(--ink); padding-bottom: 6px; }
+  .pv-tit { font-size: 13.5px; color: var(--muted); font-weight: 500; margin: 0; flex: 1; min-width: 160px; }
+  .pv-tit b { color: var(--ink); font-weight: 600; }
+  .pv-head .seg { margin-left: auto; display: inline-flex; }
+  .pv-head .seg button { flex: none; padding: 3px 10px; font-size: 12.5px; }
+  .pv-leg { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--ink-2); }
+  .pv-leg i { display: inline-block; width: 14px; height: 0; border-top: 2px solid; vertical-align: middle; margin-right: 5px; }
+  .pv-leg i.sq { width: 10px; height: 10px; border: 0; border-radius: 2px; }
+  .pv-chart { position: relative; width: 100%; }
+  .pv-chart svg { display: block; width: 100%; overflow: visible; }
+  .pv-chart text { font-family: var(--sans); font-size: 11px; fill: var(--muted); }
+  .pv-chart text.v { font-family: var(--mono); fill: var(--ink-2); }
+  .pv-chart text.lbl { fill: var(--ink); font-weight: 500; font-family: var(--mono); font-size: 12px; }
+  /* rótulo sobre barra/linha: contorno na cor do fundo para não sumir */
+  .pv-chart text.v, .pv-chart text.lbl { paint-order: stroke; stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round; }
+  .pv-grid line { stroke: var(--line); stroke-width: 1; }
+  .pv-hit { fill: transparent; cursor: crosshair; }
+  .pv-vazio { color: var(--muted); font-size: 13.5px; padding: 18px 0; text-align: center; }
+
+  #pv-tip { position: fixed; z-index: 1000; pointer-events: none; background: var(--surface); border: 1px solid var(--line-2);
+    border-radius: var(--radius-sm); box-shadow: var(--shadow-pop); padding: 8px 10px; font-size: 12px; min-width: 150px;
+    opacity: 0; transition: opacity .1s; }
+  #pv-tip .tt { font-weight: 600; margin-bottom: 4px; color: var(--ink); }
+  #pv-tip .tr { display: flex; justify-content: space-between; gap: 14px; color: var(--ink-2); }
+  #pv-tip .tr b { font-family: var(--mono); font-weight: 500; color: var(--ink); }
+  #pv-tip .sw { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
+
+  .pv-tbw { overflow-x: auto; margin: 0 -4px; }
+  .pv-tb { border-collapse: collapse; width: 100%; font-size: 13px; }
+  .pv-tb th { font-weight: 500; color: var(--muted); text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  .pv-tb td { padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  .pv-tb tr:last-child td { border-bottom: 0; }
+  .pv-tb .r { text-align: right; white-space: nowrap; }
+  .pv-tb .num { white-space: nowrap; }
+  .pv-cod { font-family: var(--mono); font-size: 11px; color: var(--muted); display: block; max-width: 260px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pv-pn { font-weight: 500; color: var(--ink); display: block; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pv-rk { font-family: var(--mono); color: var(--muted); width: 24px; }
+  .pv-barra { display: flex; align-items: center; gap: 8px; min-width: 120px; }
+  .pv-barra .tr { flex: 1; height: 6px; background: var(--surface-3); border-radius: 3px; overflow: hidden; }
+  .pv-barra .tr span { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
+  .pv-barra .pc { font-family: var(--mono); font-size: 12px; color: var(--muted); width: 44px; text-align: right; }
+  .pv-spark { width: 90px; height: 24px; display: block; }
+  .pv-pill { font-size: 12px; padding: 1px 7px; border-radius: var(--radius-sm); white-space: nowrap; }
+  .pv-pill.ok { color: var(--success); background: var(--success-bg); }
+  .pv-pill.off { color: var(--muted); background: var(--surface-2); }
+  .pv-pill.warn { color: var(--warning); background: var(--warning-bg); }
+
+  .pv-alta { list-style: none; margin: 0; padding: 0; }
+  .pv-alta li { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .pv-alta li:last-child { border-bottom: 0; }
+  .pv-alta .pn { font-weight: 500; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pv-alta .sb { font-size: 12px; color: var(--muted); grid-column: 1; }
+  .pv-alta .pv-delta { grid-row: 1 / span 2; grid-column: 2; align-self: center; }
+  .pv-alta .sep { font-size: 12.5px; color: var(--muted); padding-top: 12px; display: block; border: 0; }
+
+  .pv-mes { display: flex; flex-direction: column; gap: 12px; }
+  .pv-mes .big { font-family: var(--mono); font-size: 26px; font-weight: 500; letter-spacing: -.02em; }
+  .pv-prog { height: 10px; background: var(--surface-3); border-radius: 5px; position: relative; }
+  .pv-prog span { position: absolute; left: 0; top: 0; bottom: 0; background: var(--accent); border-radius: 5px; max-width: 100%; }
+  .pv-prog i { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--ink); }
+  .pv-kv { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; font-size: 13px; margin: 0; }
+  .pv-kv dt { color: var(--muted); } .pv-kv dd { margin: 0; font-family: var(--mono); text-align: right; }
+
+  .pv-feed tr.novo td { animation: pv-entra 1.6s ease-out; }
+  @keyframes pv-entra { from { background: var(--accent-soft); } to { background: transparent; } }
+  .pv-rodape { font-size: 12px; color: var(--muted); line-height: 1.6; margin: 0; }
+
+  @media (max-width: 1100px) { .pv-resumo { grid-template-columns: repeat(3, minmax(0, 1fr)); } .c4, .c6, .c8 { grid-column: span 12; } }
+  @media (max-width: 560px) { .pv-resumo { grid-template-columns: repeat(2, minmax(0, 1fr)); } .pv-pn { max-width: 170px; } }
+  @media (prefers-reduced-motion: reduce) { .pv-ponto.vivo, .pv-feed tr.novo td { animation: none; } #pv-tip { transition: none; } }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="pv full">
+  <div id="pv-aviso"></div>
+
+  <div class="pv-filtros">
+    <div class="pv-fgrp"><span class="pv-flab">Período</span>
+      <div class="seg" id="seg-periodo">
+        <button data-p="hoje" class="ativo">Hoje</button><button data-p="ontem">Ontem</button>
+        <button data-p="7d">7 dias</button><button data-p="mes">Este mês</button><button data-p="datas">Escolher datas</button>
+      </div>
+      <span class="pv-datas" id="pv-datas" hidden>
+        <input type="date" id="pv-de" aria-label="De"><span class="pv-flab">a</span><input type="date" id="pv-ate" aria-label="Até">
+        <button class="btn btn-secondary btn-sm" id="pv-aplicar">Ver</button>
+      </span>
+    </div>
+    <div class="pv-fgrp"><span class="pv-flab">Comparar com</span><div class="seg" id="seg-cmp"></div></div>
+    <span class="pv-nota" id="pv-nota-corte"></span>
+  </div>
+
+  <section class="pv-resumo" id="pv-resumo" aria-label="Resumo do período"></section>
+
+  <div class="pv-grade">
+    <section class="pv-card c8">
+      <div class="pv-head"><h2 class="pv-tit"><b>Acumulado</b> · <span id="t-acum"></span></h2>
+        <div class="pv-leg" id="leg-acum"></div></div>
+      <div class="pv-chart" id="ch-acum"></div>
+    </section>
+    <section class="pv-card c4">
+      <div class="pv-head"><h2 class="pv-tit"><b id="t-mes">Mês</b> · até hoje</h2></div>
+      <div class="pv-mes" id="pv-mes"></div>
+    </section>
+
+    <section class="pv-card c6">
+      <div class="pv-head"><h2 class="pv-tit"><b>Vendas por hora</b> · <span class="t-per"></span></h2>
+        <div class="pv-leg"><span><i class="sq" style="background:var(--accent)"></i>Período</span><span><i style="border-color:var(--ink-2)"></i><span class="t-cmp"></span></span></div></div>
+      <div class="pv-chart" id="ch-hora"></div>
+    </section>
+    <section class="pv-card c6">
+      <div class="pv-head"><h2 class="pv-tit"><b>Movimento por dia e hora</b> · <span id="t-mapa"></span></h2></div>
+      <div class="pv-chart" id="ch-mapa"></div>
+    </section>
+
+    <section class="pv-card c8">
+      <div class="pv-head"><h2 class="pv-tit"><b>Últimos 30 dias</b> · vendido por dia</h2>
+        <div class="pv-leg"><span><i class="sq" style="background:var(--accent)"></i>Dia</span><span><i style="border-color:var(--ink-2);border-top-style:dashed"></i>Média dos dias completos</span></div></div>
+      <div class="pv-chart" id="ch-30"></div>
+    </section>
+    <section class="pv-card c4">
+      <div class="pv-head"><h2 class="pv-tit"><b>Média por dia da semana</b> · <span id="t-sem"></span></h2></div>
+      <div class="pv-chart" id="ch-sem"></div>
+    </section>
+
+    <section class="pv-card c6">
+      <div class="pv-head"><h2 class="pv-tit"><b>Vendido por mês</b></h2>
+        <div class="pv-leg"><span><i class="sq" style="background:var(--accent)"></i>Mês</span><span><i class="sq" style="background:var(--accent-soft);outline:1px dashed var(--accent)"></i>Mês atual projetado</span></div></div>
+      <div class="pv-chart" id="ch-meses"></div>
+    </section>
+    <section class="pv-card c6">
+      <div class="pv-head"><h2 class="pv-tit"><b>Ticket médio e itens por cupom</b> · por mês</h2></div>
+      <div class="pv-chart" id="ch-ticket"></div>
+      <div class="pv-chart" id="ch-itens"></div>
+    </section>
+
+    <section class="pv-card c8">
+      <div class="pv-head"><h2 class="pv-tit"><b>Produtos que mais vendem</b> · <span class="t-per"></span></h2>
+        <div class="seg" id="seg-ordem"><button data-o="valor" class="ativo">Por valor</button><button data-o="quantidade">Por quantidade</button></div></div>
+      <div class="pv-tbw"><table class="pv-tb" id="tb-prod"></table></div>
+    </section>
+    <section class="pv-card c4">
+      <div class="pv-head"><h2 class="pv-tit"><b>Em alta</b> · contra <span class="t-cmp-min"></span></h2></div>
+      <ul class="pv-alta" id="pv-alta"></ul>
+    </section>
+
+    <section class="pv-card c8">
+      <div class="pv-head"><h2 class="pv-tit"><b>Departamentos</b> · <span class="t-per"></span></h2></div>
+      <div class="pv-tbw"><table class="pv-tb" id="tb-dep"></table></div>
+    </section>
+    <section class="pv-card c4">
+      <div class="pv-head"><h2 class="pv-tit"><b>Tamanho da compra</b> · valor do cupom</h2>
+        <div class="pv-leg"><span><i class="sq" style="background:var(--accent)"></i>% dos cupons</span><span><i class="sq" style="background:var(--cmp)"></i>% do vendido</span></div></div>
+      <div class="pv-chart" id="ch-faixas"></div>
+    </section>
+
+    <section class="pv-card c6">
+      <div class="pv-head"><h2 class="pv-tit"><b>Operadores de caixa</b> · <span class="t-per"></span></h2></div>
+      <div class="pv-tbw"><table class="pv-tb" id="tb-op"></table></div>
+    </section>
+    <section class="pv-card c6">
+      <div class="pv-head"><h2 class="pv-tit"><b>Últimos cupons</b> · <span class="t-per"></span></h2></div>
+      <div class="pv-tbw"><table class="pv-tb pv-feed" id="tb-feed"></table></div>
+    </section>
+  </div>
+
+  <p class="pv-rodape" id="pv-rodape"></p>
+</div>
+<div id="pv-tip" role="tooltip"></div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+(function () {
+const INTERVALO_S = {{ intervalo_s | int }};
+const NS = "http://www.w3.org/2000/svg";
+const fN0 = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 0 });
+const fN1 = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const fN3 = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 3 });
+const DIAS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];   // 0 = segunda (Python)
+const mil = v => v == null ? "—" : Math.abs(v) >= 1e6 ? "R$ " + fN1.format(v / 1e6) + " mi"
+  : Math.abs(v) >= 1e3 ? "R$ " + fN0.format(v / 1e3) + " mil" : "R$ " + fN0.format(v);
+const dinheiro = v => v == null ? "—" : brl(v);
+const pct = v => (v > 0 ? "+" : "") + fN1.format(v * 100) + "%";
+const pp = v => (v > 0 ? "+" : "") + fN1.format(v * 100) + " p.p.";
+const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const ddmm = s => s ? s.slice(8, 10) + "/" + s.slice(5, 7) : "";
+const hm = m => String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
+
+function delta(v, ref, fmt) {
+  if (v == null || ref == null || !ref) return "";
+  const d = v / ref - 1;
+  const c = Math.abs(d) < 0.005 ? "eq" : d > 0 ? "up" : "dn";
+  return `<span class="pv-delta ${c}">${c === "up" ? "▲ " : c === "dn" ? "▼ " : ""}${(fmt || pct)(d)}</span>`;
+}
+function deltaPP(v, ref) {
+  if (v == null || ref == null) return "";
+  const d = v - ref, c = Math.abs(d) < 0.0005 ? "eq" : d > 0 ? "up" : "dn";
+  return `<span class="pv-delta ${c}">${c === "up" ? "▲ " : c === "dn" ? "▼ " : ""}${pp(d)}</span>`;
+}
+
+// ── estado ──────────────────────────────────────────────────────────────────
+const est = { periodo: "hoje", cmp: null, de: "", ate: "", ordem: "valor" };
+let D = null, carregando = false, cuponsVistos = null;
+
+async function carregar() {
+  if (carregando) return;
+  carregando = true;
+  const q = new URLSearchParams({ periodo: est.periodo });
+  if (est.cmp) q.set("cmp", est.cmp);
+  if (est.periodo === "datas") { q.set("de", est.de); q.set("ate", est.ate || est.de); }
+  try {
+    const r = await fetch("/painel-vendas/api/dados?" + q.toString());
+    const j = await r.json();
+    if (!r.ok || !j.ok) throw new Error(j.erro || j.msg || ("HTTP " + r.status));
+    D = j;
+    est.cmp = D.comparacao.chave;
+    desenharTudo();
+  } catch (e) {
+    vivo("erro", "Não atualizou: " + e.message);
+  } finally { carregando = false; }
+}
+
+function vivo(tipo, txt) {
+  document.getElementById("pv-ponto").className = "pv-ponto " + tipo;
+  document.getElementById("pv-vivo-txt").textContent = txt;
+}
+
+// ── tooltip ─────────────────────────────────────────────────────────────────
+const tip = document.getElementById("pv-tip");
+function mostrarTip(ev, html) {
+  tip.innerHTML = html; tip.style.opacity = 1;
+  const r = tip.getBoundingClientRect();
+  let x = ev.clientX + 14, y = ev.clientY + 14;
+  if (x + r.width > innerWidth - 8) x = ev.clientX - r.width - 14;
+  if (y + r.height > innerHeight - 8) y = ev.clientY - r.height - 14;
+  tip.style.left = x + "px"; tip.style.top = y + "px";
+}
+const esconderTip = () => { tip.style.opacity = 0; };
+const tipHtml = (t, rows) => `<div class="tt">${esc(t)}</div>` + rows.map(([c, l, v]) =>
+  `<div class="tr"><span>${c ? `<span class="sw" style="background:${c}"></span>` : ""}${esc(l)}</span><b>${esc(v)}</b></div>`).join("");
+
+// ── SVG ─────────────────────────────────────────────────────────────────────
+function el(t, a, p) { const e = document.createElementNS(NS, t); for (const k in a) e.setAttribute(k, a[k]); if (p) p.appendChild(e); return e; }
+function txt(p, x, y, s, a) { const t = el("text", Object.assign({ x, y }, a || {}), p); t.textContent = s; return t; }
+function nice(max, n) {
+  n = n || 4; if (!(max > 0)) max = 1;
+  const raw = max / n, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const st = [1, 2, 2.5, 5, 10].map(x => x * mag).find(x => x >= raw);
+  return { step: st, top: Math.ceil(max / st) * st };
+}
+function base(id, h) {
+  const box = document.getElementById(id); box.innerHTML = "";
+  const w = Math.max(260, box.clientWidth);
+  return { box, s: el("svg", { viewBox: `0 0 ${w} ${h}`, height: h, role: "img" }, box), w, h };
+}
+function vazio(id, msg) { document.getElementById(id).innerHTML = `<div class="pv-vazio">${esc(msg)}</div>`; }
+function eixoY(s, x0, x1, y, top, step, fmt) {
+  const g = el("g", { class: "pv-grid" }, s);
+  for (let v = 0; v <= top + 1e-9; v += step) {
+    el("line", { x1: x0, x2: x1, y1: y(v), y2: y(v) }, g);
+    txt(s, x0 - 6, y(v) + 4, fmt(v), { "text-anchor": "end" });
+  }
+}
+function barra(x, y, w, h, r) { r = Math.max(0, Math.min(r == null ? 4 : r, w / 2, h)); return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`; }
+function alvo(s, x, y, w, h, fn, sair) {
+  const r = el("rect", { x, y, width: Math.max(0, w), height: Math.max(0, h), class: "pv-hit" }, s);
+  r.addEventListener("mousemove", fn);
+  r.addEventListener("mouseleave", () => { esconderTip(); if (sair) sair(); });
+}
+const caminho = (pts, x, y) => pts.map(([a, b], i) => (i ? "L" : "M") + x(a).toFixed(1) + "," + y(b).toFixed(1)).join("");
+
+// ── gráficos ────────────────────────────────────────────────────────────────
+function chAcum() {
+  const A = D.acumulado, um = A.modo === "hora";
+  const cmp = D.comparacao, temRef = A.ref.some(v => v != null), temProj = A.proj.some(v => v != null);
+  document.getElementById("leg-acum").innerHTML =
+    `<span><i style="border-color:var(--accent)"></i>${um ? "Hoje" : "Período"}</span>` +
+    (temProj ? `<span><i style="border-color:var(--accent);border-top-style:dashed"></i>Projeção</span>` : "") +
+    (temRef ? `<span><i style="border-color:var(--cmp)"></i>${esc(rotCmp())}</span>` : "");
+  if (!A.x.length) return vazio("ch-acum", "Sem cupons no período.");
+  const { s, w, h } = base("ch-acum", 260);
+  const m = { l: 58, r: 92, t: 14, b: 26 };
+  const n = A.x.length;
+  const xv = um ? A.x : A.x.map((_, i) => i);
+  const X0 = xv[0], X1 = xv[n - 1] || 1;
+  const x = t => m.l + (t - X0) / ((X1 - X0) || 1) * (w - m.l - m.r);
+  const mx = Math.max(...A.atual.filter(v => v != null), ...A.ref.filter(v => v != null), ...A.proj.filter(v => v != null), 1);
+  const top = nice(mx * 1.04), y = v => h - m.b - v / top.top * (h - m.t - m.b);
+  eixoY(s, m.l, w - m.r, y, top.top, top.step, mil);
+  if (um) { for (let t = Math.ceil(X0 / 180) * 180; t <= X1; t += 180) txt(s, x(t), h - 8, (t / 60) + "h", { "text-anchor": "middle" }); }
+  else { const pass = Math.max(1, Math.ceil(n / 8)); A.x.forEach((d, i) => { if (i % pass === 0 || i === n - 1) txt(s, x(i), h - 8, ddmm(d), { "text-anchor": "middle" }); }); }
+  const serie = arr => arr.map((v, i) => [xv[i], v]).filter(p => p[1] != null);
+  // a ponta de hoje fica no "agora", não no fim do balde
+  const at = serie(A.atual);
+  if (um && A.agora != null && at.length) at[at.length - 1][0] = Math.min(at[at.length - 1][0], A.agora);
+  const rf = serie(A.ref), pr = serie(A.proj);
+  if (pr.length && at.length) pr[0] = at[at.length - 1].slice();
+  if (rf.length) el("path", { d: caminho(rf, x, y), fill: "none", stroke: "var(--cmp)", "stroke-width": 2, "stroke-linejoin": "round" }, s);
+  if (at.length) {
+    const ult = at[at.length - 1];
+    el("path", { d: caminho(at, x, y) + `L${x(ult[0])},${y(0)}L${x(at[0][0])},${y(0)}Z`, fill: "var(--accent)", "fill-opacity": .08 }, s);
+    el("path", { d: caminho(at, x, y), fill: "none", stroke: "var(--accent)", "stroke-width": 2, "stroke-linejoin": "round" }, s);
+  }
+  if (pr.length > 1) el("path", { d: caminho(pr, x, y), fill: "none", stroke: "var(--accent)", "stroke-width": 2, "stroke-dasharray": "5 4", "stroke-opacity": .75 }, s);
+  if (um && A.agora != null) {
+    el("line", { x1: x(A.agora), x2: x(A.agora), y1: m.t, y2: h - m.b, stroke: "var(--line-2)", "stroke-width": 1 }, s);
+    txt(s, x(A.agora) + 4, m.t + 10, "agora " + hm(A.agora));
+  }
+  if (at.length) {
+    const u = at[at.length - 1];
+    el("circle", { cx: x(u[0]), cy: y(u[1]), r: 4.5, fill: "var(--accent)", stroke: "var(--surface)", "stroke-width": 2 }, s);
+    txt(s, x(u[0]) - 8, y(u[1]) - 10, mil(u[1]), { "text-anchor": "end", class: "lbl" });
+  }
+  const fimP = pr.length > 1 ? pr[pr.length - 1] : null, fimR = rf.length ? rf[rf.length - 1] : null;
+  if (fimP) txt(s, x(fimP[0]) + 6, y(fimP[1]) + 4, mil(fimP[1]), { class: "lbl" });
+  if (fimR) txt(s, x(fimR[0]) + 6, y(fimR[1]) + (fimP && Math.abs(y(fimP[1]) - y(fimR[1])) < 14 ? 18 : 4), mil(fimR[1]), { class: "v" });
+  const cruz = el("line", { x1: 0, x2: 0, y1: m.t, y2: h - m.b, stroke: "var(--ink-2)", "stroke-width": 1, opacity: 0 }, s);
+  alvo(s, m.l, m.t, w - m.l - m.r, h - m.t - m.b, ev => {
+    const r = s.getBoundingClientRect(), px = (ev.clientX - r.left) * (w / r.width);
+    let i = Math.round((px - m.l) / ((w - m.l - m.r) || 1) * (n - 1)); i = Math.max(0, Math.min(n - 1, i));
+    cruz.setAttribute("x1", x(xv[i])); cruz.setAttribute("x2", x(xv[i])); cruz.setAttribute("opacity", .5);
+    const rows = [];
+    if (A.atual[i] != null) rows.push(["var(--accent)", um ? "Hoje" : "Período", dinheiro(A.atual[i])]);
+    else if (A.proj[i] != null) rows.push(["var(--accent)", "Projeção", dinheiro(A.proj[i])]);
+    if (A.ref[i] != null) rows.push(["var(--cmp)", rotCmp(), dinheiro(A.ref[i])]);
+    if (A.atual[i] != null && A.ref[i]) rows.push(["", "Diferença", pct(A.atual[i] / A.ref[i] - 1)]);
+    mostrarTip(ev, tipHtml(um ? "Até " + hm(xv[i]) : "Até " + ddmm(A.x[i]), rows));
+  }, () => cruz.setAttribute("opacity", 0));
+}
+
+function chHora() {
+  const H = D.por_hora;
+  if (!H.length) return vazio("ch-hora", "Sem cupons no período.");
+  const { s, w, h } = base("ch-hora", 230);
+  const m = { l: 54, r: 8, t: 10, b: 26 }, bw = (w - m.l - m.r) / H.length;
+  const top = nice(Math.max(...H.map(x => Math.max(x.vendido, x.ref || 0)), 1) * 1.08), y = v => h - m.b - v / top.top * (h - m.t - m.b);
+  eixoY(s, m.l, w - m.r, y, top.top, top.step, mil);
+  const horaAgora = D.periodo.um_dia && D.periodo.corte ? parseInt(D.periodo.corte, 10) : null;
+  H.forEach((x, i) => {
+    const x0 = m.l + i * bw, parcial = x.hora === horaAgora;
+    if (i % 2 === 0) txt(s, x0 + bw / 2, h - 8, x.hora + "h", { "text-anchor": "middle" });
+    if (x.vendido > 0) { const yy = y(x.vendido); el("path", { d: barra(x0 + 2, yy, bw - 4, y(0) - yy), fill: parcial ? "var(--accent-soft)" : "var(--accent)", stroke: parcial ? "var(--accent)" : "none", "stroke-dasharray": "3 2" }, s); }
+    if (x.ref != null) el("line", { x1: x0 + 3, x2: x0 + bw - 3, y1: y(x.ref), y2: y(x.ref), stroke: "var(--ink-2)", "stroke-width": 2, "stroke-linecap": "round" }, s);
+    alvo(s, x0, m.t, bw, h - m.t - m.b, ev => mostrarTip(ev, tipHtml(`${x.hora}h às ${x.hora + 1}h${parcial ? " (em andamento)" : ""}`, [
+      ["var(--accent)", "Vendido", dinheiro(x.vendido)], ["", "Cupons", fN0.format(x.cupons)],
+      ...(x.ref != null ? [["var(--ink-2)", rotCmp(), dinheiro(x.ref)]] : []),
+      ...(x.ref && !parcial ? [["", "Diferença", pct(x.vendido / x.ref - 1)]] : [])])));
+  });
+}
+
+function chMapa() {
+  const S = D.semanas;
+  document.getElementById("t-mapa").textContent = S.dias ? `média de ${S.dias} dias (${ddmm(S.de)} a ${ddmm(S.ate)})` : "sem histórico";
+  if (!S.dias) return vazio("ch-mapa", "O histórico ainda não foi carregado.");
+  const { s, w, h } = base("ch-mapa", 236);
+  const m = { l: 34, r: 8, t: 4, b: 42 }, n = S.horas.length, cw = (w - m.l - m.r) / n, chh = (h - m.t - m.b) / 7;
+  const mx = Math.max(...S.mapa.flat().filter(v => v != null), 1);
+  for (let d = 0; d < 7; d++) {
+    txt(s, m.l - 6, m.t + d * chh + chh / 2 + 4, DIAS[d], { "text-anchor": "end" });
+    S.horas.forEach((hh, i) => {
+      const v = S.mapa[d][i];
+      const k = v == null ? 0 : Math.round(6 + v / mx * 82);
+      el("rect", { x: m.l + i * cw + 1, y: m.t + d * chh + 1, width: Math.max(0, cw - 2), height: Math.max(0, chh - 2), rx: 2,
+        fill: v == null ? "var(--surface-2)" : `color-mix(in oklab, var(--accent) ${k}%, var(--surface))` }, s);
+      alvo(s, m.l + i * cw, m.t + d * chh, cw, chh, ev => mostrarTip(ev, tipHtml(`${DIAS[d]}, ${hh}h às ${hh + 1}h`, [["", "Média vendida", dinheiro(v)]])));
+    });
+  }
+  S.horas.forEach((hh, i) => { if (i % 2 === 0) txt(s, m.l + i * cw + cw / 2, m.t + 7 * chh + 14, hh + "h", { "text-anchor": "middle" }); });
+  const gx = w - m.r - 150, gy = h - 10;
+  txt(s, gx - 6, gy + 4, "menos", { "text-anchor": "end" });
+  for (let i = 0; i < 6; i++) el("rect", { x: gx + i * 20, y: gy - 5, width: 18, height: 10, rx: 2, fill: `color-mix(in oklab, var(--accent) ${6 + i * 16}%, var(--surface))` }, s);
+  txt(s, gx + 124, gy + 4, "mais");
+}
+
+function chBarras(id, itens, o) {
+  if (!itens.length) return vazio(id, "Sem dados.");
+  const { s, w, h } = base(id, o.h || 220);
+  const m = { l: 56, r: 8, t: 16, b: 26 }, n = itens.length, bw = (w - m.l - m.r) / n;
+  const top = nice(Math.max(...itens.map(i => Math.max(i.v || 0, i.proj || 0)), o.media || 0, 1) * 1.06), y = v => h - m.b - v / top.top * (h - m.t - m.b);
+  eixoY(s, m.l, w - m.r, y, top.top, top.step, mil);
+  const gap = Math.min(4, bw * .25);
+  itens.forEach((it, i) => {
+    const x0 = m.l + i * bw;
+    if (it.proj) { const yp = y(it.proj); el("path", { d: barra(x0 + gap / 2, yp, bw - gap, y(0) - yp), fill: "var(--accent-soft)", stroke: "var(--accent)", "stroke-dasharray": "3 2" }, s); }
+    if (it.v) {
+      const yy = y(it.v), leve = it.parcial && !it.proj;
+      el("path", { d: barra(x0 + gap / 2, yy, bw - gap, y(0) - yy), fill: leve ? "var(--accent-soft)" : "var(--accent)", stroke: leve ? "var(--accent)" : "none", "stroke-dasharray": "3 2" }, s);
+    }
+    if (it.lab && (!o.cada || i % o.cada === (n - 1) % o.cada)) txt(s, x0 + bw / 2, h - 8, it.lab, { "text-anchor": "middle" });
+    if (it.topo) txt(s, x0 + bw / 2, y(Math.max(it.v || 0, it.proj || 0)) - 6, it.topo, { "text-anchor": "middle", class: "lbl" });
+    alvo(s, x0, m.t, bw, h - m.t - m.b, ev => mostrarTip(ev, tipHtml(it.tt, it.rows)));
+  });
+  if (o.media) { const yy = y(o.media); el("line", { x1: m.l, x2: w - m.r, y1: yy, y2: yy, stroke: "var(--ink-2)", "stroke-width": 1.5, "stroke-dasharray": "4 3" }, s); txt(s, w - m.r, yy - 5, "média " + mil(o.media), { "text-anchor": "end", class: "v" }); }
+}
+
+function chLinha(id, vals, labs, o) {
+  if (vals.filter(v => v != null).length < 1) return vazio(id, "Sem dados.");
+  const { s, w, h } = base(id, o.h || 124);
+  const m = { l: 56, r: 16, t: 24, b: 24 };
+  const ok = vals.filter(v => v != null);
+  let lo = Math.min(...ok), hi = Math.max(...ok);
+  const folga = (hi - lo) * .15 || Math.abs(hi) * .05 || 1; lo -= folga; hi += folga;
+  const n = vals.length, x = i => m.l + (n > 1 ? i / (n - 1) : .5) * (w - m.l - m.r), y = v => h - m.b - (v - lo) / (hi - lo) * (h - m.t - m.b);
+  const g = el("g", { class: "pv-grid" }, s);
+  [lo, (lo + hi) / 2, hi].forEach(v => { el("line", { x1: m.l, x2: w - m.r, y1: y(v), y2: y(v) }, g); txt(s, m.l - 6, y(v) + 4, o.fmt(v), { "text-anchor": "end" }); });
+  txt(s, m.l, 12, o.titulo, { class: "v" });
+  const pass = Math.max(1, Math.ceil(n / 7));
+  labs.forEach((l, i) => { if (i % pass === (n - 1) % pass) txt(s, x(i), h - 6, l, { "text-anchor": "middle" }); });
+  const pts = vals.map((v, i) => [i, v]).filter(p => p[1] != null);
+  if (pts.length > 1) el("path", { d: caminho(pts, x, y), fill: "none", stroke: "var(--accent)", "stroke-width": 2, "stroke-linejoin": "round" }, s);
+  const u = pts[pts.length - 1];
+  el("circle", { cx: x(u[0]), cy: y(u[1]), r: 4.5, fill: "var(--accent)", stroke: "var(--surface)", "stroke-width": 2 }, s);
+  txt(s, x(u[0]) - 8, y(u[1]) - 9, o.fmt(u[1]), { "text-anchor": "end", class: "lbl" });
+  const bw = (w - m.l - m.r) / Math.max(1, n - 1);
+  vals.forEach((v, i) => alvo(s, x(i) - bw / 2, m.t, bw, h - m.t - m.b, ev => mostrarTip(ev, tipHtml(labs[i] + (o.parcial && i === n - 1 ? " (até hoje)" : ""), [["var(--accent)", o.nome, v == null ? "—" : o.fmt(v)]]))));
+}
+
+function chFaixas() {
+  const F = D.faixas;
+  if (!F.some(f => f.cupons)) return vazio("ch-faixas", "Sem cupons no período.");
+  const { s, w } = base("ch-faixas", F.length * 46 + 8);
+  const m = { l: 112, r: 44 }, mx = Math.max(...F.map(f => Math.max(f.p_cupons, f.p_vendido)), .01), x = v => m.l + v / mx * (w - m.l - m.r);
+  F.forEach((f, i) => {
+    const y0 = 4 + i * 46;
+    txt(s, m.l - 8, y0 + 20, f.rotulo, { "text-anchor": "end" });
+    if (f.p_cupons > 0) el("path", { d: `M${m.l},${y0 + 4}H${x(f.p_cupons) - 3}Q${x(f.p_cupons)},${y0 + 4} ${x(f.p_cupons)},${y0 + 7}V${y0 + 15}Q${x(f.p_cupons)},${y0 + 18} ${x(f.p_cupons) - 3},${y0 + 18}H${m.l}Z`, fill: "var(--accent)" }, s);
+    if (f.p_vendido > 0) el("path", { d: `M${m.l},${y0 + 20}H${x(f.p_vendido) - 3}Q${x(f.p_vendido)},${y0 + 20} ${x(f.p_vendido)},${y0 + 23}V${y0 + 31}Q${x(f.p_vendido)},${y0 + 34} ${x(f.p_vendido) - 3},${y0 + 34}H${m.l}Z`, fill: "var(--cmp)" }, s);
+    txt(s, x(f.p_cupons) + 5, y0 + 15, fN0.format(f.p_cupons * 100) + "%", { class: "v" });
+    txt(s, x(f.p_vendido) + 5, y0 + 31, fN0.format(f.p_vendido * 100) + "%", { class: "v" });
+    alvo(s, 0, y0, w, 40, ev => mostrarTip(ev, tipHtml(f.rotulo, [["var(--accent)", "Cupons", fN0.format(f.cupons) + " (" + fN0.format(f.p_cupons * 100) + "%)"], ["var(--cmp)", "Vendido", dinheiro(f.vendido) + " (" + fN0.format(f.p_vendido * 100) + "%)"]])));
+  });
+}
+
+// ── blocos ──────────────────────────────────────────────────────────────────
+function rotCmp() { const c = D.comparacao; return c.chave === "media4" ? c.rotulo.charAt(0).toUpperCase() + c.rotulo.slice(1) : c.rotulo.charAt(0).toUpperCase() + c.rotulo.slice(1); }
+function semRefTxt() {
+  const c = D.comparacao;
+  return c.usados ? "" : "sem histórico para comparar";
+}
+
+function desenharResumo() {
+  const R = D.resumo, F = R.ref, c = D.comparacao, corte = D.periodo.corte;
+  const refTxt = c.usados ? c.rotulo + (corte ? " até " + corte : "") : semRefTxt();
+  const itens = [
+    ["Vendido", dinheiro(R.vendido), delta(R.vendido, F.vendido) + esc(refTxt)],
+    ["Cupons", fN0.format(R.cupons), delta(R.cupons, F.cupons) + (F.cupons != null ? fN0.format(F.cupons) + " na comparação" : "")],
+    ["Ticket médio", dinheiro(R.ticket), delta(R.ticket, F.ticket) + (F.ticket != null ? dinheiro(F.ticket) : "")],
+    ["Itens por cupom", R.itens_cupom == null ? "—" : fN1.format(R.itens_cupom), delta(R.itens_cupom, F.itens_cupom) + (F.itens_cupom != null ? fN1.format(F.itens_cupom) : "")],
+    ["Margem bruta", R.margem == null ? "—" : fN1.format(R.margem * 100) + "%", deltaPP(R.margem, F.margem) + (R.lucro_bruto != null ? dinheiro(R.lucro_bruto) : "")],
+    R.projecao != null
+      ? [D.periodo.um_dia ? "Projeção do dia" : "Projeção do período", dinheiro(R.projecao), "no ritmo de hoje · comparação " + mil(R.ref_dia_inteiro)]
+      : ["Lucro bruto", dinheiro(R.lucro_bruto), "venda − custo do produto"],
+  ];
+  document.getElementById("pv-resumo").innerHTML = itens.map(([r, v, s]) =>
+    `<div class="pv-ri"><span class="pv-ri-rot">${r}</span><span class="pv-ri-v">${v}</span><span class="pv-ri-sub">${s}</span></div>`).join("");
+}
+
+function desenharMes() {
+  const M = D.mes_atual;
+  document.getElementById("t-mes").textContent = M.mes.charAt(0).toUpperCase() + M.mes.slice(1);
+  const pctMes = M.anterior_total ? M.vendido / M.anterior_total : null;
+  const marca = M.anterior_total && M.anterior_mesmo_periodo ? M.anterior_mesmo_periodo / M.anterior_total : null;
+  document.getElementById("pv-mes").innerHTML = `
+    <div><div class="pv-ri-rot">Vendido em ${esc(M.mes)} (${M.dias} dia${M.dias > 1 ? "s" : ""})</div><div class="big">${dinheiro(M.vendido)}</div>
+      <div class="pv-ri-sub">${M.anterior_mesmo_periodo != null ? delta(M.vendido, M.anterior_mesmo_periodo) + " contra " + esc(M.mes_anterior) + " até " + esc(M.anterior_ate) : "sem " + esc(M.mes_anterior) + " no histórico para comparar"}</div></div>
+    ${pctMes != null ? `<div><div class="pv-ri-rot" style="display:flex;justify-content:space-between"><span>Contra ${esc(M.mes_anterior)} inteiro</span><span class="num">${fN0.format(pctMes * 100)}%</span></div>
+      <div class="pv-prog" title="A marca é onde ${esc(M.mes_anterior)} estava no mesmo dia"><span style="width:${Math.min(100, pctMes * 100)}%"></span>${marca != null ? `<i style="left:${Math.min(100, marca * 100)}%"></i>` : ""}</div></div>` : ""}
+    <dl class="pv-kv">
+      <dt>Projeção do mês</dt><dd>${dinheiro(M.projecao)}</dd>
+      <dt>${esc(M.mes_anterior.charAt(0).toUpperCase() + M.mes_anterior.slice(1))} inteiro</dt><dd>${dinheiro(M.anterior_total)}</dd>
+      <dt>${esc(M.ano_passado_rotulo.charAt(0).toUpperCase() + M.ano_passado_rotulo.slice(1))}</dt><dd ${M.ano_passado == null ? 'style="color:var(--muted)"' : ""}>${M.ano_passado == null ? "sem dado" : dinheiro(M.ano_passado)}</dd>
+      <dt>Cupons no mês</dt><dd>${fN0.format(M.cupons)}</dd>
+      <dt>Ticket médio no mês</dt><dd>${dinheiro(M.ticket)}</dd>
+    </dl>
+    <p class="pv-nota" style="margin:0">Projeção: o mês até hoje no mesmo ritmo de ${esc(M.mes_anterior)} (quanto ${esc(M.mes_anterior)} tinha vendido até o dia ${esc(M.anterior_ate)} contra o mês inteiro).</p>`;
+}
+
+function qtdFmt(q, un) { return un === "KG" ? fN3.format(q) + " kg" : fN0.format(q) + " " + (un || "un").toLowerCase(); }
+function spark(arr) {
+  if (!arr || arr.length < 2) return "";
+  const w = 90, h = 24, mx = Math.max(...arr), mn = Math.min(...arr), x = i => 1 + i / (arr.length - 1) * (w - 6), y = v => h - 3 - (v - mn) / ((mx - mn) || 1) * (h - 6);
+  const d = arr.map((v, i) => (i ? "L" : "M") + x(i).toFixed(1) + "," + y(v).toFixed(1)).join(""), li = arr.length - 1;
+  return `<svg class="pv-spark" viewBox="0 0 ${w} ${h}" aria-hidden="true"><path d="${d}" fill="none" stroke="var(--cmp)" stroke-width="1.5"/><circle cx="${x(li)}" cy="${y(arr[li])}" r="2.5" fill="var(--accent)"/></svg>`;
+}
+function desenharProdutos() {
+  const tb = document.getElementById("tb-prod");
+  const campo = est.ordem, lista = [...D.produtos].sort((a, b) => b[campo] - a[campo]).slice(0, 15);
+  if (!lista.length) { tb.innerHTML = `<tbody><tr><td class="pv-vazio">Sem vendas no período.</td></tr></tbody>`; return; }
+  const mx = Math.max(...lista.map(p => p[campo]), 1);
+  tb.innerHTML = `<thead><tr><th>#</th><th>Produto</th><th class="r">Quantidade</th><th class="r">Vendido</th><th>Participação</th><th class="r">Margem</th><th class="r">Variação</th><th>14 dias</th></tr></thead><tbody>` +
+    lista.map((p, i) => `<tr><td class="pv-rk">${i + 1}</td>
+      <td><span class="pv-pn" title="${esc(p.nome)}">${esc(p.nome)}</span><span class="pv-cod">${esc(p.cod)} · ${esc(p.dep)}</span></td>
+      <td class="r num">${qtdFmt(p.quantidade, p.un)}</td><td class="r num">${dinheiro(p.valor)}</td>
+      <td><div class="pv-barra"><div class="tr"><span style="width:${p[campo] / mx * 100}%"></span></div><span class="pc">${fN1.format(p.part * 100)}%</span></div></td>
+      <td class="r num">${p.margem == null ? "—" : fN1.format(p.margem * 100) + "%"}</td>
+      <td class="r">${campo === "valor" ? delta(p.valor, p.ref_valor) : delta(p.quantidade, p.ref_qtd)}</td>
+      <td title="Vendido por dia, de ${esc(ddmm(addDias(D.periodo.fim, -13)))} a ${esc(ddmm(D.periodo.fim))}">${spark(p.spark)}</td></tr>`).join("") + "</tbody>";
+}
+function addDias(iso, n) { const d = new Date(iso + "T12:00:00"); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); }
+
+function desenharAlta() {
+  const ul = document.getElementById("pv-alta");
+  if (!D.comparacao.usados) { ul.innerHTML = `<li style="display:block"><span class="pv-nota">Sem histórico para comparar.</span></li>`; return; }
+  const linha = x => `<li><span class="pn" title="${esc(x.nome)}">${esc(x.nome)}</span><span class="sb">${esc(x.dep)} · ${qtdFmt(x.quantidade, x.un)} · ${dinheiro(x.valor)}</span>${delta(x.valor, x.ref)}</li>`;
+  let h = D.em_alta.length ? D.em_alta.map(linha).join("") : `<li style="display:block"><span class="pv-nota">Nenhum produto relevante acima da comparação.</span></li>`;
+  if (D.em_queda.length) h += `<li style="display:block;border:0"><span class="sep">Maiores quedas</span></li>` + D.em_queda.map(linha).join("");
+  ul.innerHTML = h;
+}
+
+function desenharDeps() {
+  const tb = document.getElementById("tb-dep"), L = D.departamentos;
+  if (!L.length) { tb.innerHTML = `<tbody><tr><td class="pv-vazio">Sem vendas no período.</td></tr></tbody>`; return; }
+  const mx = Math.max(...L.map(d => d.valor), 1);
+  tb.innerHTML = `<thead><tr><th>Departamento</th><th class="r">Vendido</th><th>Participação</th><th class="r">Margem bruta</th><th class="r">Variação</th></tr></thead><tbody>` +
+    L.map(d => `<tr><td>${esc(d.dep)}</td><td class="r num">${dinheiro(d.valor)}</td>
+      <td><div class="pv-barra"><div class="tr"><span style="width:${d.valor / mx * 100}%"></span></div><span class="pc">${fN1.format(d.part * 100)}%</span></div></td>
+      <td class="r num">${d.margem == null ? "—" : fN1.format(d.margem * 100) + "%"}</td><td class="r">${delta(d.valor, d.ref)}</td></tr>`).join("") + "</tbody>";
+}
+
+function desenharOperadores() {
+  const tb = document.getElementById("tb-op"), L = D.operadores, hoje = D.periodo.inclui_hoje;
+  if (!L.length) { tb.innerHTML = `<tbody><tr><td class="pv-vazio">Sem cupons no período.</td></tr></tbody>`; return; }
+  tb.innerHTML = `<thead><tr><th>Operador</th><th class="r">Cupons</th><th class="r">Vendido</th><th class="r">Ticket médio</th><th class="r">Itens/cupom</th><th>Último cupom</th></tr></thead><tbody>` +
+    L.map(o => `<tr><td><b style="font-weight:500">${esc(o.operador)}</b></td><td class="r num">${fN0.format(o.cupons)}</td><td class="r num">${dinheiro(o.vendido)}</td>
+      <td class="r num">${dinheiro(o.ticket)}</td><td class="r num">${o.itens_cupom == null ? "—" : fN1.format(o.itens_cupom)}</td>
+      <td style="white-space:nowrap">${hoje && o.vendendo != null && o.ultimo_data === D.periodo.fim ? `<span class="pv-pill ${o.vendendo ? "ok" : "off"}">${o.vendendo ? "Vendendo" : "Parado"}</span> ` : ""}<span class="num" style="font-size:12px;color:var(--muted)">${D.periodo.um_dia ? "" : esc(ddmm(o.ultimo_data)) + " "}${esc(o.ultimo_hora)}</span></td></tr>`).join("") + "</tbody>";
+}
+
+function desenharFeed() {
+  const tb = document.getElementById("tb-feed"), L = D.ultimos_cupons;
+  if (!L.length) { tb.innerHTML = `<tbody><tr><td class="pv-vazio">Sem cupons no período.</td></tr></tbody>`; return; }
+  const chave = c => c.data + c.hora + c.operador + c.total;
+  const novos = cuponsVistos ? L.filter(c => !cuponsVistos.has(chave(c))).map(chave) : [];
+  cuponsVistos = new Set(L.map(chave));
+  tb.innerHTML = `<thead><tr><th>Hora</th><th>Operador</th><th class="r">Itens</th><th class="r">Total</th><th></th></tr></thead><tbody>` +
+    L.map(c => `<tr class="${novos.includes(chave(c)) ? "novo" : ""}"><td class="num">${D.periodo.um_dia ? "" : esc(ddmm(c.data)) + " "}${esc(c.hora)}</td><td>${esc(c.operador)}</td>
+      <td class="r num">${fN0.format(c.itens)}</td><td class="r num">${dinheiro(c.total)}</td><td>${c.total >= 200 ? '<span class="pv-pill warn">Compra grande</span>' : ""}</td></tr>`).join("") + "</tbody>";
+}
+
+function graficos() {
+  chAcum(); chHora(); chMapa();
+  const U = D.ultimos_30;
+  chBarras("ch-30", U.dias.map(d => ({
+    v: d.vendido, parcial: d.parcial, lab: ddmm(d.data),
+    tt: `${DIAS[d.dia_semana]}, ${ddmm(d.data)}${d.parcial ? " (até agora)" : ""}`,
+    rows: d.vendido == null ? [["", "Vendido", "sem dado"]] : [["var(--accent)", "Vendido", dinheiro(d.vendido)], ...(U.media ? [["", "Contra a média", pct(d.vendido / U.media - 1)]] : [])]
+  })), { cada: 5, media: U.media, h: 220 });
+  const S = D.semanas;
+  document.getElementById("t-sem").textContent = S.dias ? `${S.dias} dias` : "sem histórico";
+  if (S.dias) chBarras("ch-sem", S.media_dia.map((v, i) => ({ v, lab: DIAS[i], tt: DIAS[i], rows: [["var(--accent)", "Média vendida", dinheiro(v)]] })), { h: 220 });
+  else vazio("ch-sem", "O histórico ainda não foi carregado.");
+  const M = D.meses, MA = D.mes_atual;
+  chBarras("ch-meses", M.map((x, i) => x.parcial
+    ? { v: x.vendido, proj: MA.projecao, parcial: true, lab: x.rotulo, topo: MA.projecao ? mil(MA.projecao) : "", tt: x.rotulo,
+        rows: [["var(--accent)", "Vendido até hoje", dinheiro(x.vendido)], ...(MA.projecao ? [["var(--accent)", "Projeção", dinheiro(MA.projecao)]] : [])] }
+    : { v: x.vendido, lab: x.rotulo, tt: x.rotulo, rows: [["var(--accent)", "Vendido", dinheiro(x.vendido)], ["", "Cupons", fN0.format(x.cupons)], ...(i && M[i - 1].vendido && !M[i - 1].parcial ? [["", "Contra o mês anterior", pct(x.vendido / M[i - 1].vendido - 1)]] : [])] }),
+    { h: 240, cada: M.length > 12 ? 2 : 1 });
+  const parcial = M.length && M[M.length - 1].parcial;
+  chLinha("ch-ticket", M.map(x => x.ticket), M.map(x => x.rotulo), { fmt: dinheiro, nome: "Ticket médio", titulo: "Ticket médio", parcial });
+  chLinha("ch-itens", M.map(x => x.itens_cupom), M.map(x => x.rotulo), { fmt: v => fN1.format(v), nome: "Itens por cupom", titulo: "Itens por cupom", parcial });
+  chFaixas();
+}
+
+function desenharAviso() {
+  const S = D.situacao, av = [];
+  if (!S.erp_configurado) av.push("A conexão com o ERP não está configurada: o painel mostra só o que já foi lido. Veja <a href=\"/sistema/erp\">Dados do ERP</a>.");
+  else if (S.erro_hoje && D.periodo.inclui_hoje) av.push("A última leitura de hoje no ERP falhou (" + esc(S.erro_hoje) + "). Os números são da leitura anterior.");
+  if (S.dias_faltando) av.push(`O histórico de cupons ainda está sendo carregado do ERP: faltam ${fN0.format(S.dias_faltando)} dia(s). As comparações com dias que faltam ficam de fora até lá.`);
+  document.getElementById("pv-aviso").innerHTML = av.map(a => `<div class="alertx"><span>${a}</span></div>`).join("");
+}
+
+function desenharFiltros() {
+  document.querySelectorAll("#seg-periodo button").forEach(b => b.classList.toggle("ativo", b.dataset.p === D.periodo.chave));
+  document.getElementById("pv-datas").hidden = est.periodo !== "datas";
+  document.getElementById("seg-cmp").innerHTML = D.comparacao.opcoes.map(([k, r]) => `<button data-c="${k}" class="${k === D.comparacao.chave ? "ativo" : ""}">${esc(r)}</button>`).join("");
+  const c = D.comparacao, P = D.periodo;
+  let nota = "";
+  if (P.corte && c.usados) nota = `Comparação sempre até o mesmo horário (${P.corte}).`;
+  if (c.usados && c.usados < c.pedidos) nota += ` Só ${c.usados} de ${c.pedidos} períodos de comparação estão no histórico.`;
+  document.getElementById("pv-nota-corte").textContent = nota;
+  document.querySelectorAll(".t-per").forEach(e => e.textContent = P.rotulo);
+  document.querySelectorAll(".t-cmp").forEach(e => e.textContent = rotCmp());
+  document.querySelectorAll(".t-cmp-min").forEach(e => e.textContent = c.rotulo + (P.corte ? " até esta hora" : ""));
+  document.getElementById("t-acum").textContent = P.rotulo;
+}
+
+function desenharRodape() {
+  const S = D.situacao;
+  const lido = S.hoje_lido_em ? S.hoje_lido_em.slice(11, 19) : null;
+  if (D.periodo.inclui_hoje) {
+    if (!S.erp_configurado) vivo("", "ERP não configurado");
+    else if (S.erro_hoje) vivo("erro", "Leitura falhou" + (lido ? " · última às " + lido : ""));
+    else vivo("vivo", "Ao vivo" + (lido ? " · lido do ERP às " + lido : ""));
+  } else vivo("", "Período fechado");
+  document.getElementById("pv-rodape").innerHTML =
+    `Fonte: cupons do caixa do RADGe (vendas fechadas, sem cancelados e devoluções), só leitura. Hoje é relido a cada ${S.intervalo_s} s enquanto o painel está aberto. ` +
+    `Histórico desde ${esc(S.primeiro_dia ? S.primeiro_dia.split("-").reverse().join("/") : "—")}: ${fN0.format(S.dias_lidos)} dias guardados. ` +
+    `Margem bruta = venda (já com o desconto do cupom) − custo do produto no ERP, antes dos impostos da venda; produto sem custo no ERP fica fora da margem. ` +
+    `Departamento = o do cadastro hoje.`;
+}
+
+function desenharTudo() {
+  desenharFiltros(); desenharAviso(); desenharResumo(); desenharMes(); desenharProdutos(); desenharAlta();
+  desenharDeps(); desenharOperadores(); desenharFeed(); graficos(); desenharRodape();
+}
+
+// ── controles ───────────────────────────────────────────────────────────────
+document.getElementById("seg-periodo").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  est.periodo = b.dataset.p; est.cmp = null; cuponsVistos = null;
+  if (est.periodo === "datas") {
+    document.querySelectorAll("#seg-periodo button").forEach(x => x.classList.toggle("ativo", x === b));
+    document.getElementById("pv-datas").hidden = false;
+    const de = document.getElementById("pv-de");
+    if (!de.value && D) { de.value = D.periodo.ini; document.getElementById("pv-ate").value = D.periodo.fim; }
+    return;
+  }
+  carregar();
+});
+document.getElementById("pv-aplicar").addEventListener("click", () => {
+  est.de = document.getElementById("pv-de").value; est.ate = document.getElementById("pv-ate").value;
+  if (!est.de) return;
+  cuponsVistos = null; carregar();
+});
+document.getElementById("seg-cmp").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  est.cmp = b.dataset.c; carregar();
+});
+document.getElementById("seg-ordem").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  est.ordem = b.dataset.o;
+  document.querySelectorAll("#seg-ordem button").forEach(x => x.classList.toggle("ativo", x === b));
+  if (D) desenharProdutos();
+});
+let rz; addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => { if (D) graficos(); }, 150); });
+
+carregar();
+intervaloVisivel(() => { if (D && D.periodo.inclui_hoje) carregar(); }, Math.max(20, INTERVALO_S / 2) * 1000);
+})();
+</script>
+{% endblock %}

@@ -44,6 +44,9 @@ ENDPOINTS_ADMIN = {
     # para a reclassificação
     "estrutura.painel_aplicar", "estrutura.painel_confirmar_erp",
 }
+# Módulos inteiros só do admin (página e APIs).
+# painel_vendas: mostra o faturamento, a margem e a venda por operador.
+PREFIXOS_ADMIN = ("painel_vendas.",)
 # Precisa de ACESSO AO AGENTE: o que manda o robô digitar no RADGe ou mexe no
 # controle dele. O painel /agente inteiro (menos a API da máquina, que tem
 # token próprio) e, nos outros módulos, só as ações — ver a página não.
@@ -68,7 +71,7 @@ def permissoes_atuais():
 
 
 def _exigencia(ep):
-    if ep in ENDPOINTS_ADMIN:
+    if ep in ENDPOINTS_ADMIN or ep.startswith(PREFIXOS_ADMIN):
         return "admin"
     if ep in ENDPOINTS_AGENTE or (ep.startswith("agente.") and ".api_" not in ep):
         return "agente"

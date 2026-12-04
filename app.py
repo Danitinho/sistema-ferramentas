@@ -36,6 +36,7 @@ MODULOS = [
     ("scripts.erp_routes",        "erp_bp"),          # /sistema/erp (seção 24)
     ("scripts.estrutura_routes",  "estrutura_bp"),    # /estrutura (seção 25)
     ("scripts.cotacao_routes",    "cotacao_bp"),      # /cotacao (seção 27)
+    ("scripts.painel_vendas_routes", "painel_vendas_bp"),  # /painel-vendas (seção 28, só admin)
 ]
 
 MODULOS_COM_FALHA = []
